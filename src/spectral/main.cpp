@@ -283,7 +283,8 @@ struct ImageSynth
         alignas(32) float output_buffer[blocksize * 17] = {0.0f};
         // TSlewLimiter<float> gainslew;
         SplitOnePoleFilter<float> gainfilter;
-        void reset(double sr, double frequency_hz, double ogain, double initphase)
+        void reset(double sr, double frequency_hz, double ogain, double initphase, double risetime,
+                   double falltime)
         {
             samplerate = sr;
             ebosc.setSampleRate(sr);
@@ -291,7 +292,7 @@ struct ImageSynth
             ebosc.setFrequency(frequency_hz);
             ebosc.setWidth(0.5);
             outgain = ogain;
-            gainfilter.setRiseFall(sr, 0.01, 0.01);
+            gainfilter.setRiseFall(sr, risetime, falltime);
         }
         void process_block_to_owned_buffer(float gain, bool &all_silence)
         {
@@ -351,7 +352,7 @@ struct ImageSynth
             std::cout << "could not load image file\n";
     }
     void prepare(double sample_rate, double outduration, Tunings::Tuning &tuning,
-                 double tuning_amount)
+                 double tuning_amount, double risetime, double falltime)
     {
         std::iota(oscillator_indices.begin(), oscillator_indices.end(), 0);
         out_dur = outduration;
@@ -366,7 +367,7 @@ struct ImageSynth
             double hz = 262.0 * std::pow(2.0, 1.0 / 12 * pitch);
             double gaindb = juce::jmap<double>(pitch, -36.0, 60.0, -12.0, -20.0);
             double gain = juce::Decibels::gainToDecibels(gaindb) * (1.0 / 300);
-            oscillators[i].reset(samplerate, hz, gain, phasedist(rng));
+            oscillators[i].reset(samplerate, hz, gain, phasedist(rng), risetime, falltime);
             float azi = juce::jmap<double>(i, 0, oscillators.size() - 1, -180.0, 180.0);
             azi = degreesToRadians(azi);
             float x, y, z;
@@ -437,18 +438,20 @@ struct ImageSynth
 
 inline void render_image_synth(double samplerate, double outlenseconds, double tuning_amount,
                                std::string volume_image, std::string azimuth_image,
-                               std::string outputfilename)
+                               std::string outputfilename, double risetime, double falltime)
 {
     juce::ScopedJuceInitialiser_GUI gui_init;
     auto syn = std::make_unique<ImageSynth>();
     tuning_amount = std::clamp(tuning_amount, 0.0, 1.0);
     double sr = std::clamp(samplerate, 22050.0, 96000.0);
     outlenseconds = std::clamp(outlenseconds, 1.0, 60.0);
+    risetime = std::clamp(risetime, 0.001, 1.0);
+    falltime = std::clamp(falltime, 0.001, 1.0);
     int outlensamples = outlenseconds * sr;
     auto scale = Tunings::readSCLFile(
         R"(C:\Users\teemu\Documents\nephos_data\scala_scales\Simple\octave.scl)");
     auto tuning = Tunings::Tuning(scale);
-    syn->prepare(sr, outlenseconds, tuning, tuning_amount);
+    syn->prepare(sr, outlenseconds, tuning, tuning_amount, risetime, falltime);
     syn->load_image_from_file(volume_image, ImageSynth::IT_VOLUME);
     syn->load_image_from_file(azimuth_image, ImageSynth::IT_AZIMUTH);
     choc::buffer::ChannelArrayBuffer<float> outbuffer{16, ImageSynth::blocksize};
@@ -484,16 +487,19 @@ inline void render_image_synth(double samplerate, double outlenseconds, double t
 
 int main(int argc, char **argv)
 {
-    if (argc >= 6)
+    if (argc >= 8)
     {
         try
         {
             double outlen = std::stod(argv[1]);
             double tune_amount = std::stod(argv[2]);
-            std::string vol_image = argv[3];
-            std::string azi_image = argv[4];
-            std::string outfilename = argv[5];
-            render_image_synth(44100.0, outlen, tune_amount, vol_image, azi_image, outfilename);
+            double risetime = std::stod(argv[3]);
+            double falltime = std::stod(argv[4]);
+            std::string vol_image = argv[5];
+            std::string azi_image = argv[6];
+            std::string outfilename = argv[7];
+            render_image_synth(44100.0, outlen, tune_amount, vol_image, azi_image, outfilename,
+                               risetime, falltime);
         }
         catch (std::exception &e)
         {
