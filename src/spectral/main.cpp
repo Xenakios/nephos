@@ -281,16 +281,15 @@ struct ImageSynth
         bool active = false;
         alignas(16) float ambicoeffs[64] = {0.0f};
         alignas(32) float output_buffer[blocksize * 17] = {0.0f};
-        // TSlewLimiter<float> gainslew;
         SplitOnePoleFilter<float> gainfilter;
         void reset(double sr, double frequency_hz, double ogain, double initphase, double risetime,
-                   double falltime)
+                   double falltime, double oscmorph)
         {
             samplerate = sr;
             ebosc.setSampleRate(sr);
             ebosc.setInitialPhase(initphase);
             ebosc.setFrequency(frequency_hz);
-            ebosc.setWidth(0.5);
+            ebosc.setWidth(std::clamp(oscmorph, -1.0, 1.0));
             outgain = ogain;
             gainfilter.setRiseFall(sr, risetime, falltime);
         }
@@ -352,7 +351,7 @@ struct ImageSynth
             std::cout << "could not load image file\n";
     }
     void prepare(double sample_rate, double outduration, Tunings::Tuning &tuning,
-                 double tuning_amount, double risetime, double falltime)
+                 double tuning_amount, double risetime, double falltime, double oscmorph)
     {
         std::iota(oscillator_indices.begin(), oscillator_indices.end(), 0);
         out_dur = outduration;
@@ -367,15 +366,8 @@ struct ImageSynth
             double hz = 262.0 * std::pow(2.0, 1.0 / 12 * pitch);
             double gaindb = juce::jmap<double>(pitch, -36.0, 60.0, -12.0, -20.0);
             double gain = juce::Decibels::gainToDecibels(gaindb) * (1.0 / 300);
-            oscillators[i].reset(samplerate, hz, gain, phasedist(rng), risetime, falltime);
-            float azi = juce::jmap<double>(i, 0, oscillators.size() - 1, -180.0, 180.0);
-            azi = degreesToRadians(azi);
-            float x, y, z;
-            sphericalToCartesian(azi, 0.0f, x, y, z);
-            SHEval3(x, y, z, oscillators[i].ambicoeffs);
-            float *__restrict acoefs = oscillators[i].ambicoeffs;
-            for (int j = 0; j < 16; ++j)
-                acoefs[j] *= n3d2sn3d[j];
+            oscillators[i].reset(samplerate, hz, gain, phasedist(rng), risetime, falltime,
+                                 oscmorph);
         }
     }
     void process_block(float **__restrict buffer)
@@ -438,7 +430,8 @@ struct ImageSynth
 
 inline void render_image_synth(double samplerate, double outlenseconds, double tuning_amount,
                                std::string volume_image, std::string azimuth_image,
-                               std::string outputfilename, double risetime, double falltime)
+                               std::string outputfilename, double risetime, double falltime,
+                               double oscmorph)
 {
     juce::ScopedJuceInitialiser_GUI gui_init;
     auto syn = std::make_unique<ImageSynth>();
@@ -449,9 +442,9 @@ inline void render_image_synth(double samplerate, double outlenseconds, double t
     falltime = std::clamp(falltime, 0.001, 1.0);
     int outlensamples = outlenseconds * sr;
     auto scale = Tunings::readSCLFile(
-        R"(C:\Users\teemu\Documents\nephos_data\scala_scales\Simple\octave.scl)");
+        R"(C:\Users\teemu\Documents\nephos_data\scala_scales\Chords\dominant 7th 1.scl)");
     auto tuning = Tunings::Tuning(scale);
-    syn->prepare(sr, outlenseconds, tuning, tuning_amount, risetime, falltime);
+    syn->prepare(sr, outlenseconds, tuning, tuning_amount, risetime, falltime, oscmorph);
     syn->load_image_from_file(volume_image, ImageSynth::IT_VOLUME);
     syn->load_image_from_file(azimuth_image, ImageSynth::IT_AZIMUTH);
     choc::buffer::ChannelArrayBuffer<float> outbuffer{16, ImageSynth::blocksize};
@@ -487,7 +480,7 @@ inline void render_image_synth(double samplerate, double outlenseconds, double t
 
 int main(int argc, char **argv)
 {
-    if (argc >= 8)
+    if (argc >= 9)
     {
         try
         {
@@ -495,11 +488,12 @@ int main(int argc, char **argv)
             double tune_amount = std::stod(argv[2]);
             double risetime = std::stod(argv[3]);
             double falltime = std::stod(argv[4]);
-            std::string vol_image = argv[5];
-            std::string azi_image = argv[6];
-            std::string outfilename = argv[7];
+            double oscmorph = std::stod(argv[5]);
+            std::string vol_image = argv[6];
+            std::string azi_image = argv[7];
+            std::string outfilename = argv[8];
             render_image_synth(44100.0, outlen, tune_amount, vol_image, azi_image, outfilename,
-                               risetime, falltime);
+                               risetime, falltime, oscmorph);
         }
         catch (std::exception &e)
         {
