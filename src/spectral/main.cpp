@@ -272,17 +272,15 @@ inline void test_spectral_descriptors()
 
 struct ImageSynth
 {
-    static constexpr size_t blocksize = 64;
+    static constexpr size_t blocksize = 128;
     struct Oscillator
     {
         sst::basic_blocks::dsp::EBTriToSaw<> ebosc;
-        double phase = 0.0;
         double samplerate = 0.0;
-        double phaseinc = 0.0;
         float outgain = 0.0f;
         bool active = false;
         alignas(16) float ambicoeffs[64] = {0.0f};
-        alignas(32) float output_buffer[blocksize] = {0.0f};
+        alignas(32) float output_buffer[blocksize * 17] = {0.0f};
         // TSlewLimiter<float> gainslew;
         SplitOnePoleFilter<float> gainfilter;
         void reset(double sr, double frequency_hz, double ogain, double initphase)
@@ -291,13 +289,9 @@ struct ImageSynth
             ebosc.setSampleRate(sr);
             ebosc.setInitialPhase(initphase);
             ebosc.setFrequency(frequency_hz);
-            ebosc.setWidth(1.0);
-            phase = initphase;
-            phaseinc = (M_PI * 2) / sr * frequency_hz;
+            ebosc.setWidth(0.5);
             outgain = ogain;
-            // gainslew.reset();
-            // gainslew.setRiseFall(1.0 / 0.001f, 1.0 / 0.1f);
-            gainfilter.setRiseFall(sr, 0.001, 0.01);
+            gainfilter.setRiseFall(sr, 0.01, 0.01);
         }
         void process_block_to_owned_buffer(float gain, bool &all_silence)
         {
@@ -391,19 +385,14 @@ struct ImageSynth
         int imgcolumn = (double)sourceimage.getWidth() / outdursamples * phase;
         imgcolumn = std::clamp(imgcolumn, 0, sourceimage.getWidth() - 1);
         phase += blocksize;
-        std::for_each(std::execution::par, oscillator_indices.begin(), oscillator_indices.end(),
-                      [&](std::size_t i) {
-                          // work with index i
-                      });
-        for (int j = 0; j < oscillators.size(); ++j)
-        {
+        std::for_each(oscillator_indices.begin(), oscillator_indices.end(), [&](std::size_t j) {
             float gain = sourceimage.getPixelAt(imgcolumn, j).getBrightness();
             gain = gain * gain;
             bool was_silence = false;
-            oscillators[j].process_block(voicebuf, gain, was_silence);
+            oscillators[j].process_block_to_owned_buffer(gain, was_silence);
+            // oscillators[j].process_block(voicebuf, gain, was_silence);
             if (!was_silence)
             {
-
                 float azimuth = azimuth_image.getPixelAt(imgcolumn, j).getBrightness();
                 azimuth = juce::jmap<float>(azimuth, 0.0f, 1.0f, -180.0f, 180.0f);
                 azimuth = degreesToRadians(azimuth);
@@ -414,13 +403,15 @@ struct ImageSynth
                 for (int ch = 0; ch < 16; ++ch)
                     updatedcoeffs[ch] *= n3d2sn3d[ch];
                 float *__restrict acoefs = oscillators[j].ambicoeffs;
+                float *__restrict vobuf = oscillators[j].output_buffer;
                 for (int ch = 0; ch < 16; ++ch)
                 {
                     float step = (updatedcoeffs[ch] - acoefs[ch]) / blocksize;
                     float a = acoefs[ch];
                     for (int i = 0; i < blocksize; ++i)
                     {
-                        sumbuf[i][ch] += voicebuf[i] * a;
+                        vobuf[(ch + 1) * blocksize + i] = vobuf[i] * a;
+                        // sumbuf[i][ch] += vobuf[i] * a;
                         a += step;
                     }
                 }
@@ -429,40 +420,44 @@ struct ImageSynth
                     acoefs[ch] = updatedcoeffs[ch];
                 }
             }
-        }
-        for (int k = 0; k < 16; ++k)
+        });
+        for (int ch = 0; ch < 16; ++ch)
             for (int i = 0; i < blocksize; ++i)
-            {
-                buffer[k][i] = sumbuf[i][k] * (1.0 / 8);
-            }
+                buffer[ch][i] = 0.0f;
+        for (int j = 0; j < oscillators.size(); ++j)
+            for (int ch = 0; ch < 16; ++ch)
+                for (int i = 0; i < blocksize; ++i)
+                {
+                    buffer[ch][i] +=
+                        (1.0 / 8) * oscillators[j].output_buffer[(ch + 1) * blocksize + i];
+                }
     }
     ImageSynth() {}
 };
 
-inline void test_image_synth()
+inline void render_image_synth(double samplerate, double outlenseconds, double tuning_amount,
+                               std::string volume_image, std::string azimuth_image,
+                               std::string outputfilename)
 {
     juce::ScopedJuceInitialiser_GUI gui_init;
     auto syn = std::make_unique<ImageSynth>();
-    double sr = 44100.0;
-    double outlenseconds = 30.0;
+    tuning_amount = std::clamp(tuning_amount, 0.0, 1.0);
+    double sr = std::clamp(samplerate, 22050.0, 96000.0);
+    outlenseconds = std::clamp(outlenseconds, 1.0, 60.0);
     int outlensamples = outlenseconds * sr;
     auto scale = Tunings::readSCLFile(
-        R"(C:\Users\teemu\Documents\nephos_data\scala_scales\Ethnic\Indian Raga Bhairavi.scl)");
+        R"(C:\Users\teemu\Documents\nephos_data\scala_scales\Simple\octave.scl)");
     auto tuning = Tunings::Tuning(scale);
-    syn->prepare(sr, outlenseconds, tuning, 0.97);
-    syn->load_image_from_file(
-        R"(C:\develop\nephos\src\spectral\test_images\img12_more_complex2.png)",
-        ImageSynth::IT_VOLUME);
-    syn->load_image_from_file(R"(C:\develop\nephos\src\spectral\test_images\azimuth_test_04.png)",
-                              ImageSynth::IT_AZIMUTH);
+    syn->prepare(sr, outlenseconds, tuning, tuning_amount);
+    syn->load_image_from_file(volume_image, ImageSynth::IT_VOLUME);
+    syn->load_image_from_file(azimuth_image, ImageSynth::IT_AZIMUTH);
     choc::buffer::ChannelArrayBuffer<float> outbuffer{16, ImageSynth::blocksize};
     choc::audio::AudioFileProperties props;
     props.numChannels = 16;
     props.sampleRate = sr;
     props.bitDepth = choc::audio::BitDepth::float32;
     choc::audio::WAVAudioFileFormat<true> wavformat;
-    auto writer = wavformat.createWriter(
-        R"(C:\develop\nephos\src\spectral\test_images\img11d_notunetest.wav)", props);
+    auto writer = wavformat.createWriter(outputfilename, props);
     double benchmarkaccum = 0.0;
     int benchcounter = 0;
     int outcounter = 0;
@@ -487,9 +482,25 @@ inline void test_image_synth()
               << "x realtime\n";
 }
 
-int main()
+int main(int argc, char **argv)
 {
-    test_image_synth();
+    if (argc >= 6)
+    {
+        try
+        {
+            double outlen = std::stod(argv[1]);
+            double tune_amount = std::stod(argv[2]);
+            std::string vol_image = argv[3];
+            std::string azi_image = argv[4];
+            std::string outfilename = argv[5];
+            render_image_synth(44100.0, outlen, tune_amount, vol_image, azi_image, outfilename);
+        }
+        catch (std::exception &e)
+        {
+            std::cout << e.what() << "\n";
+        }
+    }
+
     // test_juce_file_native_handle();
     // test_spectral_descriptors();
 }
