@@ -7,6 +7,9 @@
 #include <fstream>
 #include "audio/choc_AudioFileFormat_WAV.h"
 #include "audio/choc_SampleBuffers.h"
+#include "text/choc_Files.h"
+#include "containers/choc_Value.h"
+#include "text/choc_JSON.h"
 #include <random>
 #include "sst/basic-blocks/dsp/FollowSlewAndSmooth.h"
 #include "sst/basic-blocks/dsp/FastMath.h"
@@ -428,32 +431,38 @@ struct ImageSynth
     ImageSynth() {}
 };
 
-inline void render_image_synth(double samplerate, double outlenseconds, double tuning_amount,
-                               std::string volume_image, std::string azimuth_image,
-                               std::string outputfilename, double risetime, double falltime,
-                               double oscmorph)
+inline void render_image_synth(choc::value::ValueView state)
 {
+    double outdur = state["output_duration"].getWithDefault(1.0);
+    double samplerate = state["samplerate"].getWithDefault(44100.0);
+    std::string outfilename = state["output_filename"].getWithDefault("");
+    std::string vol_image = state["volume_image"].getWithDefault("");
+    std::string azi_image = state["azimuth_image"].getWithDefault("");
+    double risetime = state["envelope_attack"].getWithDefault(0.01);
+    double falltime = state["envelope_release"].getWithDefault(0.01);
+    double tuning_amount = state["tuning_amount"].getWithDefault(0.01);
+    double oscmorph = state["oscillator_morph"].getWithDefault(0.5);
     juce::ScopedJuceInitialiser_GUI gui_init;
     auto syn = std::make_unique<ImageSynth>();
     tuning_amount = std::clamp(tuning_amount, 0.0, 1.0);
     double sr = std::clamp(samplerate, 22050.0, 96000.0);
-    outlenseconds = std::clamp(outlenseconds, 1.0, 60.0);
+    double outlenseconds = std::clamp(outdur, 1.0, 60.0);
     risetime = std::clamp(risetime, 0.001, 1.0);
     falltime = std::clamp(falltime, 0.001, 1.0);
     int outlensamples = outlenseconds * sr;
     auto scale = Tunings::readSCLFile(
-        R"(C:\Users\teemu\Documents\nephos_data\scala_scales\Chords\dominant 7th 1.scl)");
+        R"(C:\Users\teemu\Documents\nephos_data\scala_scales\Scales\penta_opt.scl)");
     auto tuning = Tunings::Tuning(scale);
     syn->prepare(sr, outlenseconds, tuning, tuning_amount, risetime, falltime, oscmorph);
-    syn->load_image_from_file(volume_image, ImageSynth::IT_VOLUME);
-    syn->load_image_from_file(azimuth_image, ImageSynth::IT_AZIMUTH);
+    syn->load_image_from_file(vol_image, ImageSynth::IT_VOLUME);
+    syn->load_image_from_file(azi_image, ImageSynth::IT_AZIMUTH);
     choc::buffer::ChannelArrayBuffer<float> outbuffer{16, ImageSynth::blocksize};
     choc::audio::AudioFileProperties props;
     props.numChannels = 16;
     props.sampleRate = sr;
     props.bitDepth = choc::audio::BitDepth::float32;
     choc::audio::WAVAudioFileFormat<true> wavformat;
-    auto writer = wavformat.createWriter(outputfilename, props);
+    auto writer = wavformat.createWriter(outfilename, props);
     double benchmarkaccum = 0.0;
     int benchcounter = 0;
     int outcounter = 0;
@@ -478,27 +487,26 @@ inline void render_image_synth(double samplerate, double outlenseconds, double t
               << "x realtime\n";
 }
 
+inline void render_image_synth_json_settings(std::string jsonpath)
+{
+    try
+    {
+        auto json = choc::file::loadFileAsString(jsonpath);
+        auto state = choc::json::parse(json);
+        render_image_synth(state);
+    }
+    catch (std::exception &e)
+    {
+        std::cout << e.what() << "\n";
+    }
+}
+
 int main(int argc, char **argv)
 {
-    if (argc >= 9)
+    if (argc >= 2)
     {
-        try
-        {
-            double outlen = std::stod(argv[1]);
-            double tune_amount = std::stod(argv[2]);
-            double risetime = std::stod(argv[3]);
-            double falltime = std::stod(argv[4]);
-            double oscmorph = std::stod(argv[5]);
-            std::string vol_image = argv[6];
-            std::string azi_image = argv[7];
-            std::string outfilename = argv[8];
-            render_image_synth(44100.0, outlen, tune_amount, vol_image, azi_image, outfilename,
-                               risetime, falltime, oscmorph);
-        }
-        catch (std::exception &e)
-        {
-            std::cout << e.what() << "\n";
-        }
+        render_image_synth_json_settings(argv[1]);
+        return 0;
     }
 
     // test_juce_file_native_handle();
