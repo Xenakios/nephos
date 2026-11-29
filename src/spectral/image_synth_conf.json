@@ -1,9 +1,10 @@
 {
-    "output_duration": 10.0,
+    "output_duration": 30.0,
     "samplerate": 44100,
     "output_filename": "jsontest.wav",
-    "volume_image": "C:\\develop\\nephos\\src\\spectral\\test_images\\image13.png",
+    "volume_image": "C:\\develop\\nephos\\src\\spectral\\test_images\\image14.png",
     "azimuth_image": "C:\\develop\\nephos\\src\\spectral\\test_images\\azimuth_test_05.png",
+    "oscwave_image": "C:\\develop\\nephos\\src\\spectral\\test_images\\azimuth_test_04.png",
     "center_frequency": 261.6255653005986,
     "min_pitch_semitones": -36.0,
     "max_pitch_semitones": 60.0,
@@ -11,14 +12,6 @@
         {
             "x": 0.0,
             "y": 0.0
-        },
-        {
-            "x": 0.4,
-            "y": 0.5
-        },
-        {
-            "x": 0.6,
-            "y": 0.51
         },
         {
             "x": 1.0,

@@ -298,15 +298,16 @@ struct ImageSynth
             outgain = ogain;
             gainfilter.setRiseFall(sr, risetime, falltime);
         }
-        void process_block_to_owned_buffer(float gain, bool &all_silence)
+        void process_block_to_owned_buffer(float gain, float oscmorph, bool &all_silence)
         {
-            process_block(output_buffer, gain, all_silence);
+            process_block(output_buffer, gain, oscmorph, all_silence);
         }
-        void process_block(float *__restrict buffer, float gain, bool &all_silence)
+        void process_block(float *__restrict buffer, float gain, float oscmorph, bool &all_silence)
         {
             const float cut_th = juce::Decibels::decibelsToGain(-72.0);
             float invsr = 1.0 / samplerate;
             int silence_counter = 0;
+            ebosc.setWidth(oscmorph);
             for (int i = 0; i < blocksize; ++i)
             {
                 float smoothedgain = gainfilter.step(invsr, gain);
@@ -332,6 +333,7 @@ struct ImageSynth
     std::array<int, num_oscillators> oscillator_indices;
     juce::Image sourceimage;
     juce::Image azimuth_image;
+    juce::Image oscwave_image;
     std::minstd_rand0 rng;
     double samplerate = 0.0;
     double phase = 0.0;
@@ -339,9 +341,11 @@ struct ImageSynth
     enum ImageTarget
     {
         IT_VOLUME,
-        IT_AZIMUTH
+        IT_AZIMUTH,
+        IT_ELEVATION,
+        IT_OSCWAVE
     };
-    void set_image(juce::Image img) { sourceimage = img; }
+
     void load_image_from_file(juce::String path, int whichtarget)
     {
         auto temp = juce::ImageFileFormat::loadFrom(path);
@@ -356,6 +360,8 @@ struct ImageSynth
             sourceimage = temp;
         if (whichtarget == IT_AZIMUTH)
             azimuth_image = temp;
+        if (whichtarget == IT_OSCWAVE)
+            oscwave_image = temp;
     }
     static constexpr double default_middlec_hz = 261.6255653005986;
     double center_frequency = default_middlec_hz;
@@ -403,8 +409,10 @@ struct ImageSynth
         std::for_each(oscillator_indices.begin(), oscillator_indices.end(), [&](std::size_t j) {
             float gain = sourceimage.getPixelAt(imgcolumn, j).getBrightness();
             gain = gain * gain;
+            float oscmorph = oscwave_image.getPixelAt(imgcolumn, j).getBrightness();
+            oscmorph = 0.5 - oscmorph * 0.5;
             bool was_silence = false;
-            oscillators[j].process_block_to_owned_buffer(gain, was_silence);
+            oscillators[j].process_block_to_owned_buffer(gain, oscmorph, was_silence);
             // oscillators[j].process_block(voicebuf, gain, was_silence);
             if (!was_silence)
             {
@@ -470,6 +478,7 @@ inline void render_image_synth(choc::value::ValueView state)
     std::string outfilename = state["output_filename"].getWithDefault("");
     std::string vol_image = state["volume_image"].getWithDefault("");
     std::string azi_image = state["azimuth_image"].getWithDefault("");
+    std::string owave_image = state["oscwave_image"].getWithDefault("");
     double risetime = state["envelope_attack"].getWithDefault(0.01);
     double falltime = state["envelope_release"].getWithDefault(0.01);
     double tuning_amount = state["tuning_amount"].getWithDefault(0.01);
@@ -503,6 +512,7 @@ inline void render_image_synth(choc::value::ValueView state)
     syn->prepare(sr, outlenseconds, tuning, tuning_amount, risetime, falltime, oscmorph);
     syn->load_image_from_file(vol_image, ImageSynth::IT_VOLUME);
     syn->load_image_from_file(azi_image, ImageSynth::IT_AZIMUTH);
+    syn->load_image_from_file(owave_image, ImageSynth::IT_OSCWAVE);
     choc::buffer::ChannelArrayBuffer<float> outbuffer{16, ImageSynth::blocksize};
     choc::audio::AudioFileProperties props;
     props.numChannels = 16;
