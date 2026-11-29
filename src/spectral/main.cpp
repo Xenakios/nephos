@@ -368,6 +368,7 @@ struct ImageSynth
     double min_pitch_semitones = -36.0;
     double max_pitch_semitones = 60.0f;
     xenakios::Envelope y_to_pitch_map;
+    xenakios::Envelope y_to_volume_map;
     void prepare(double sample_rate, double outduration, Tunings::Tuning &tuning,
                  double tuning_amount, double risetime, double falltime, double oscmorph)
     {
@@ -375,6 +376,12 @@ struct ImageSynth
         {
             y_to_pitch_map.addPoint({0.0, 0.0});
             y_to_pitch_map.addPoint({1.0, 1.0});
+        }
+        if (y_to_volume_map.getNumPoints() == 0)
+        {
+            std::cout << "filled default y to volume map\n";
+            y_to_volume_map.addPoint({0.0, 0.0});
+            y_to_volume_map.addPoint({1.0, 0.0});
         }
         std::iota(oscillator_indices.begin(), oscillator_indices.end(), 0);
         out_dur = outduration;
@@ -391,12 +398,13 @@ struct ImageSynth
             double qpitch = quantize_pitch_binary(tuning, pitch + 60.0, 1.0, 0) - 60.0;
             pitch = (1.0 - tuning_amount) * pitch + tuning_amount * qpitch;
             double hz = center_frequency * std::pow(2.0, 1.0 / 12 * pitch);
-            double gaindb =
-                juce::jmap<double>(pitch, min_pitch_semitones, max_pitch_semitones, -12.0, -20.0);
-            double gain = juce::Decibels::gainToDecibels(gaindb) * (1.0 / 300);
+            double gaindb = std::clamp(y_to_volume_map.getValueAtPosition(oscnorm), -96.0, 0.0);
+            // std::cout << gaindb << " ";
+            double gain = juce::Decibels::decibelsToGain(gaindb) * (1.0 / 2);
             oscillators[i].reset(samplerate, hz, gain, phasedist(rng), risetime, falltime,
                                  oscmorph);
         }
+        std::cout << "\n";
     }
     void process_block(float **__restrict buffer)
     {
@@ -427,14 +435,14 @@ struct ImageSynth
                     updatedcoeffs[ch] *= n3d2sn3d[ch];
                 float *__restrict acoefs = oscillators[j].ambicoeffs;
                 float *__restrict vobuf = oscillators[j].output_buffer;
+                float vgain = oscillators[j].outgain;
                 for (int ch = 0; ch < 16; ++ch)
                 {
                     float step = (updatedcoeffs[ch] - acoefs[ch]) / blocksize;
                     float a = acoefs[ch];
                     for (int i = 0; i < blocksize; ++i)
                     {
-                        vobuf[(ch + 1) * blocksize + i] = vobuf[i] * a;
-                        // sumbuf[i][ch] += vobuf[i] * a;
+                        vobuf[(ch + 1) * blocksize + i] = vobuf[i] * a * vgain;
                         a += step;
                     }
                 }
@@ -494,7 +502,11 @@ inline void render_image_synth(choc::value::ValueView state)
         auto ytopitchmap = state["y_to_pitch_mapping"];
         syn->y_to_pitch_map = envelope_from_value(ytopitchmap);
     }
-
+    if (state.hasObjectMember("y_to_volume_mapping"))
+    {
+        auto ytovolhmap = state["y_to_volume_mapping"];
+        syn->y_to_volume_map = envelope_from_value(ytovolhmap);
+    }
     tuning_amount = std::clamp(tuning_amount, 0.0, 1.0);
     double sr = std::clamp(samplerate, 22050.0, 96000.0);
     double outlenseconds = std::clamp(outdur, 1.0, 60.0);
