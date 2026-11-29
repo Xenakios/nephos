@@ -367,6 +367,7 @@ struct ImageSynth
     double center_frequency = default_middlec_hz;
     double min_pitch_semitones = -36.0;
     double max_pitch_semitones = 60.0f;
+    double phase_randomization = 1.0;
     xenakios::Envelope y_to_pitch_map;
     xenakios::Envelope y_to_volume_map;
     void prepare(double sample_rate, double outduration, Tunings::Tuning &tuning,
@@ -401,8 +402,8 @@ struct ImageSynth
             double gaindb = std::clamp(y_to_volume_map.getValueAtPosition(oscnorm), -96.0, 0.0);
             // std::cout << gaindb << " ";
             double gain = juce::Decibels::decibelsToGain(gaindb) * (1.0 / 2);
-            oscillators[i].reset(samplerate, hz, gain, phasedist(rng), risetime, falltime,
-                                 oscmorph);
+            oscillators[i].reset(samplerate, hz, gain, phasedist(rng) * phase_randomization,
+                                 risetime, falltime, oscmorph);
         }
         std::cout << "\n";
     }
@@ -481,22 +482,30 @@ xenakios::Envelope envelope_from_value(choc::value::ValueView state)
 
 inline void render_image_synth(choc::value::ValueView state)
 {
-    double outdur = state["output_duration"].getWithDefault(1.0);
+    double outdur = std::clamp(state["output_duration"].getWithDefault(1.0), 1.0, 120.0);
     double samplerate = state["samplerate"].getWithDefault(44100.0);
     std::string outfilename = state["output_filename"].getWithDefault("");
     std::string vol_image = state["volume_image"].getWithDefault("");
     std::string azi_image = state["azimuth_image"].getWithDefault("");
     std::string owave_image = state["oscwave_image"].getWithDefault("");
-    double risetime = state["envelope_attack"].getWithDefault(0.01);
-    double falltime = state["envelope_release"].getWithDefault(0.01);
-    double tuning_amount = state["tuning_amount"].getWithDefault(0.01);
-    double oscmorph = state["oscillator_morph"].getWithDefault(0.5);
+    double risetime = std::clamp(state["envelope_attack"].getWithDefault(0.01), 0.001, 1.0);
+    double falltime = std::clamp(state["envelope_release"].getWithDefault(0.01), 0.001, 1.0);
+    double tuning_amount = std::clamp(state["tuning_amount"].getWithDefault(0.00), 0.0, 1.0);
+    double oscmorph = std::clamp(state["oscillator_morph"].getWithDefault(0.5), 0.0, 1.0);
     juce::ScopedJuceInitialiser_GUI gui_init;
     auto syn = std::make_unique<ImageSynth>();
-    syn->center_frequency =
-        state["center_frequency"].getWithDefault(ImageSynth::default_middlec_hz);
-    syn->min_pitch_semitones = state["min_pitch_semitones"].getWithDefault(-36.0);
-    syn->max_pitch_semitones = state["max_pitch_semitones"].getWithDefault(60.0);
+    syn->center_frequency = std::clamp(
+        state["center_frequency"].getWithDefault(ImageSynth::default_middlec_hz), 100.0, 600.0);
+    syn->min_pitch_semitones =
+        std::clamp(state["min_pitch_semitones"].getWithDefault(-36.0), -48.0, 72.0);
+    syn->max_pitch_semitones =
+        std::clamp(state["max_pitch_semitones"].getWithDefault(60.0), -48.0, 72.0);
+    if (syn->min_pitch_semitones > syn->max_pitch_semitones)
+        std::swap(syn->min_pitch_semitones, syn->max_pitch_semitones);
+    if (std::abs(syn->max_pitch_semitones - syn->min_pitch_semitones) < 1.00)
+        syn->max_pitch_semitones += 1.0;
+    syn->phase_randomization =
+        std::clamp(state["phase_randomization"].getWithDefault(1.0), 0.0, 1.0);
     if (state.hasObjectMember("y_to_pitch_mapping"))
     {
         auto ytopitchmap = state["y_to_pitch_mapping"];

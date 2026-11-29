@@ -1,7 +1,7 @@
 {
-    "output_duration": 20.0,
+    "output_duration": 10.0,
     "samplerate": 44100,
-    "output_filename": "jsontest1.wav",
+    "output_filename": "jsontest2.wav",
     "volume_image": "C:\\develop\\nephos\\src\\spectral\\test_images\\image15.png",
     "azimuth_image": "C:\\develop\\nephos\\src\\spectral\\test_images\\azimuth_test_05.png",
     "oscwave_image": "C:\\develop\\nephos\\src\\spectral\\test_images\\azimuth_test_04.png",
@@ -25,12 +25,13 @@
         },
         {
             "x": 1.0,
-            "y": 0.0
+            "y": -12.0
         }
     ],
-    "scl_tuning": "C:\\Users\\teemu\\Documents\\nephos_data\\scala_scales\\Scales\\equally tempered whole tone.scl",
-    "tuning_amount": 0.0,
+    "scl_tuning": "C:\\Users\\teemu\\Documents\\nephos_data\\scala_scales\\Scales\\penta_opt.scl",
+    "tuning_amount": 0.99,
     "envelope_attack": 0.005,
-    "envelope_release": 0.005,
+    "envelope_release": 0.05,
+    "phase_randomization": 0.0,
     "oscillator_morph": 0.5
 }
