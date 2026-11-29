@@ -4,6 +4,7 @@
 #include "juce_graphics/juce_graphics.h"
 #include <span>
 #include <execution>
+#include "fmt/format.h"
 #include <fstream>
 #include "audio/choc_AudioFileFormat_WAV.h"
 #include "audio/choc_SampleBuffers.h"
@@ -15,6 +16,7 @@
 #include "sst/basic-blocks/dsp/FastMath.h"
 #include "Tunings.h"
 #include "../../Common/xen_ambisonics.h"
+#include "../../Common/xap_breakpoint_envelope.h"
 #include "sst/basic-blocks/dsp/EllipticBlepOscillators.h"
 
 inline double quantize_pitch_binary(Tunings::Tuning &tuning, double sourcepitch, double threshold,
@@ -343,19 +345,31 @@ struct ImageSynth
     void load_image_from_file(juce::String path, int whichtarget)
     {
         auto temp = juce::ImageFileFormat::loadFrom(path);
-        if (temp.isValid())
+        if (!(temp.isValid() && temp.getWidth() == 1200 && temp.getHeight() == 600))
         {
-            if (whichtarget == IT_VOLUME)
-                sourceimage = temp;
-            if (whichtarget == IT_AZIMUTH)
-                azimuth_image = temp;
+            std::cout << "could not load image file, substituting with all black image\n";
+            temp = juce::Image{juce::Image::ARGB, 1200, 600, true};
+            juce::Graphics g{temp};
+            g.fillAll(juce::Colours::black);
         }
-        else
-            std::cout << "could not load image file\n";
+        if (whichtarget == IT_VOLUME)
+            sourceimage = temp;
+        if (whichtarget == IT_AZIMUTH)
+            azimuth_image = temp;
     }
+    static constexpr double default_middlec_hz = 261.6255653005986;
+    double center_frequency = default_middlec_hz;
+    double min_pitch_semitones = -36.0;
+    double max_pitch_semitones = 60.0f;
+    xenakios::Envelope y_to_pitch_map;
     void prepare(double sample_rate, double outduration, Tunings::Tuning &tuning,
                  double tuning_amount, double risetime, double falltime, double oscmorph)
     {
+        if (y_to_pitch_map.getNumPoints() == 0)
+        {
+            y_to_pitch_map.addPoint({0.0, 0.0});
+            y_to_pitch_map.addPoint({1.0, 1.0});
+        }
         std::iota(oscillator_indices.begin(), oscillator_indices.end(), 0);
         out_dur = outduration;
         samplerate = sample_rate;
@@ -363,11 +377,16 @@ struct ImageSynth
         std::uniform_real_distribution<float> azimuthdist{-180.0f, 180.0f};
         for (int i = 0; i < oscillators.size(); ++i)
         {
-            double pitch = juce::jmap<double>(i, 0, oscillators.size() - 1, 60.0, -36.0);
+            double oscnorm = juce::jmap<double>(i, 0, oscillators.size() - 1, 1.0, 0.0);
+            oscnorm = y_to_pitch_map.getValueAtPosition(oscnorm);
+            oscnorm = std::clamp(oscnorm, 0.0, 1.0);
+            double pitch =
+                juce::jmap<double>(oscnorm, 0.0, 1.0, min_pitch_semitones, max_pitch_semitones);
             double qpitch = quantize_pitch_binary(tuning, pitch + 60.0, 1.0, 0) - 60.0;
             pitch = (1.0 - tuning_amount) * pitch + tuning_amount * qpitch;
-            double hz = 262.0 * std::pow(2.0, 1.0 / 12 * pitch);
-            double gaindb = juce::jmap<double>(pitch, -36.0, 60.0, -12.0, -20.0);
+            double hz = center_frequency * std::pow(2.0, 1.0 / 12 * pitch);
+            double gaindb =
+                juce::jmap<double>(pitch, min_pitch_semitones, max_pitch_semitones, -12.0, -20.0);
             double gain = juce::Decibels::gainToDecibels(gaindb) * (1.0 / 300);
             oscillators[i].reset(samplerate, hz, gain, phasedist(rng), risetime, falltime,
                                  oscmorph);
@@ -431,6 +450,19 @@ struct ImageSynth
     ImageSynth() {}
 };
 
+xenakios::Envelope envelope_from_value(choc::value::ValueView state)
+{
+    xenakios::Envelope result;
+    for (int i = 0; i < state.size(); ++i)
+    {
+        double x = state[i]["x"].getWithDefault(0.0);
+        double y = state[i]["y"].getWithDefault(0.0);
+        xenakios::EnvelopePoint pt{x, y};
+        result.addPoint(pt);
+    }
+    return result;
+}
+
 inline void render_image_synth(choc::value::ValueView state)
 {
     double outdur = state["output_duration"].getWithDefault(1.0);
@@ -444,15 +476,30 @@ inline void render_image_synth(choc::value::ValueView state)
     double oscmorph = state["oscillator_morph"].getWithDefault(0.5);
     juce::ScopedJuceInitialiser_GUI gui_init;
     auto syn = std::make_unique<ImageSynth>();
+    syn->center_frequency =
+        state["center_frequency"].getWithDefault(ImageSynth::default_middlec_hz);
+    syn->min_pitch_semitones = state["min_pitch_semitones"].getWithDefault(-36.0);
+    syn->max_pitch_semitones = state["max_pitch_semitones"].getWithDefault(60.0);
+    if (state.hasObjectMember("y_to_pitch_mapping"))
+    {
+        auto ytopitchmap = state["y_to_pitch_mapping"];
+        syn->y_to_pitch_map = envelope_from_value(ytopitchmap);
+    }
+
     tuning_amount = std::clamp(tuning_amount, 0.0, 1.0);
     double sr = std::clamp(samplerate, 22050.0, 96000.0);
     double outlenseconds = std::clamp(outdur, 1.0, 60.0);
     risetime = std::clamp(risetime, 0.001, 1.0);
     falltime = std::clamp(falltime, 0.001, 1.0);
     int outlensamples = outlenseconds * sr;
-    auto scale = Tunings::readSCLFile(
-        R"(C:\Users\teemu\Documents\nephos_data\scala_scales\Scales\penta_opt.scl)");
-    auto tuning = Tunings::Tuning(scale);
+    std::string sclfile = state["scl_tuning"].getWithDefault("");
+    Tunings::Tuning tuning = Tunings::evenTemperament12NoteScale();
+    if (!sclfile.empty())
+    {
+        auto scale = Tunings::readSCLFile(sclfile);
+        tuning = Tunings::Tuning(scale);
+    }
+
     syn->prepare(sr, outlenseconds, tuning, tuning_amount, risetime, falltime, oscmorph);
     syn->load_image_from_file(vol_image, ImageSynth::IT_VOLUME);
     syn->load_image_from_file(azi_image, ImageSynth::IT_AZIMUTH);
