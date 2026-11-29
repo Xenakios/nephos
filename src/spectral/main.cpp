@@ -328,8 +328,9 @@ struct ImageSynth
             }
         }
     };
-    static constexpr size_t num_oscillators = 600;
+    static constexpr size_t num_oscillators = 1024;
     std::array<Oscillator, num_oscillators> oscillators;
+    int num_active_oscillators = 0;
     std::array<int, num_oscillators> oscillator_indices;
     juce::Image sourceimage;
     juce::Image azimuth_image;
@@ -348,20 +349,84 @@ struct ImageSynth
 
     void load_image_from_file(juce::String path, int whichtarget)
     {
+        if (!sourceimage.isValid() && whichtarget != IT_VOLUME)
+            throw std::runtime_error("volume image must be set first");
         auto temp = juce::ImageFileFormat::loadFrom(path);
-        if (!(temp.isValid() && temp.getWidth() == 1200 && temp.getHeight() == 600))
+        if (!(temp.isValid()))
         {
             std::cout << "could not load image file, substituting with all black image\n";
-            temp = juce::Image{juce::Image::ARGB, 1200, 600, true};
+            num_active_oscillators = 600;
+            temp = juce::Image{juce::Image::ARGB, 1200, num_active_oscillators, true};
             juce::Graphics g{temp};
             g.fillAll(juce::Colours::black);
         }
         if (whichtarget == IT_VOLUME)
+        {
             sourceimage = temp;
+            num_active_oscillators = temp.getHeight();
+        }
         if (whichtarget == IT_AZIMUTH)
-            azimuth_image = temp;
+        {
+            if (temp.getWidth() == sourceimage.getWidth() &&
+                temp.getHeight() >= sourceimage.getHeight())
+            {
+                azimuth_image = temp;
+            }
+            else
+            {
+                std::cout << "adjusting azimuth image size\n";
+                azimuth_image = temp.rescaled(sourceimage.getWidth(), sourceimage.getHeight());
+            }
+        }
+
         if (whichtarget == IT_OSCWAVE)
-            oscwave_image = temp;
+        {
+            if (temp.getWidth() == sourceimage.getWidth() &&
+                temp.getHeight() >= sourceimage.getHeight())
+            {
+                oscwave_image = temp;
+            }
+            else
+            {
+                std::cout << "adjusting osc wave image size\n";
+                oscwave_image = temp.rescaled(sourceimage.getWidth(), sourceimage.getHeight());
+            }
+        }
+    }
+    juce::Image generate_quasi_spectrogram(Tunings::Tuning &tuning, double tuning_amount)
+    {
+        juce::Image result{juce::Image::ARGB, sourceimage.getWidth(), sourceimage.getHeight(),
+                           true};
+        // juce::Graphics g{result};
+        // g.fillAll(juce::Colours::black);
+
+        int sh = sourceimage.getHeight();
+        int nonblackcount = 0;
+        for (int x = 0; x < sourceimage.getWidth(); ++x)
+        {
+            for (int y = 0; y < sh; ++y)
+            {
+                auto pix = sourceimage.getPixelAt(x, y);
+                float bri = pix.getBrightness();
+                if (bri > 0.0f)
+                {
+                    ++nonblackcount;
+                    double oscnorm = juce::jmap<double>(y, 0, num_active_oscillators - 1, 1.0, 0.0);
+                    oscnorm = y_to_pitch_map.getValueAtPosition(oscnorm);
+                    oscnorm = std::clamp(oscnorm, 0.0, 1.0);
+                    double pitch = juce::jmap<double>(oscnorm, 0.0, 1.0, min_pitch_semitones,
+                                                      max_pitch_semitones);
+                    double qpitch = quantize_pitch_binary(tuning, pitch + 60.0, 1.0, 0) - 60.0;
+                    pitch = (1.0 - tuning_amount) * pitch + tuning_amount * qpitch;
+                    pitch = juce::jmap<float>(pitch, min_pitch_semitones, max_pitch_semitones,
+                                              sh - 1, 0);
+                    int yb = std::round(pitch);
+                    result.setPixelAt(x, yb, pix);
+                }
+            }
+        }
+        std::cout << nonblackcount << " non black pixels found\n";
+        return result;
     }
     static constexpr double default_middlec_hz = 261.6255653005986;
     double center_frequency = default_middlec_hz;
@@ -373,6 +438,8 @@ struct ImageSynth
     void prepare(double sample_rate, double outduration, Tunings::Tuning &tuning,
                  double tuning_amount, double risetime, double falltime, double oscmorph)
     {
+        if (num_active_oscillators == 0)
+            throw std::runtime_error("prepare called before source image set");
         if (y_to_pitch_map.getNumPoints() == 0)
         {
             y_to_pitch_map.addPoint({0.0, 0.0});
@@ -389,9 +456,9 @@ struct ImageSynth
         samplerate = sample_rate;
         std::uniform_real_distribution<float> phasedist{0.0f, 1.0f};
         std::uniform_real_distribution<float> azimuthdist{-180.0f, 180.0f};
-        for (int i = 0; i < oscillators.size(); ++i)
+        for (int i = 0; i < num_active_oscillators; ++i)
         {
-            double oscnorm = juce::jmap<double>(i, 0, oscillators.size() - 1, 1.0, 0.0);
+            double oscnorm = juce::jmap<double>(i, 0, num_active_oscillators - 1, 1.0, 0.0);
             oscnorm = y_to_pitch_map.getValueAtPosition(oscnorm);
             oscnorm = std::clamp(oscnorm, 0.0, 1.0);
             double pitch =
@@ -467,7 +534,7 @@ struct ImageSynth
     ImageSynth() {}
 };
 
-xenakios::Envelope envelope_from_value(choc::value::ValueView state)
+inline xenakios::Envelope envelope_from_value(choc::value::ValueView state)
 {
     xenakios::Envelope result;
     for (int i = 0; i < state.size(); ++i)
@@ -529,11 +596,23 @@ inline void render_image_synth(choc::value::ValueView state)
         auto scale = Tunings::readSCLFile(sclfile);
         tuning = Tunings::Tuning(scale);
     }
-
-    syn->prepare(sr, outlenseconds, tuning, tuning_amount, risetime, falltime, oscmorph);
     syn->load_image_from_file(vol_image, ImageSynth::IT_VOLUME);
     syn->load_image_from_file(azi_image, ImageSynth::IT_AZIMUTH);
     syn->load_image_from_file(owave_image, ImageSynth::IT_OSCWAVE);
+    syn->prepare(sr, outlenseconds, tuning, tuning_amount, risetime, falltime, oscmorph);
+    if (state.hasObjectMember("spectrogram_filename"))
+    {
+        std::string fn = state["spectrogram_filename"].getWithDefault("");
+        if (fn.empty())
+            return;
+        auto img = syn->generate_quasi_spectrogram(tuning, tuning_amount);
+        juce::PNGImageFormat format;
+        juce::File outfile(fn);
+        outfile.deleteFile();
+        auto ostream = outfile.createOutputStream();
+        format.writeImageToStream(img, *ostream);
+        return;
+    }
     choc::buffer::ChannelArrayBuffer<float> outbuffer{16, ImageSynth::blocksize};
     choc::audio::AudioFileProperties props;
     props.numChannels = 16;

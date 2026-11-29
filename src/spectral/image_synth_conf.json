@@ -1,17 +1,32 @@
 {
-    "output_duration": 10.0,
+    "output_duration": 20.0,
     "samplerate": 44100,
-    "output_filename": "jsontest2.wav",
-    "volume_image": "C:\\develop\\nephos\\src\\spectral\\test_images\\image15.png",
+    "output_filename": "jsontest2b.wav",
+    "spectrogram_filename": "koe.png",
+    "volume_image": "C:\\develop\\nephos\\src\\spectral\\test_images\\less_heigth.png",
     "azimuth_image": "C:\\develop\\nephos\\src\\spectral\\test_images\\azimuth_test_05.png",
     "oscwave_image": "C:\\develop\\nephos\\src\\spectral\\test_images\\azimuth_test_04.png",
     "center_frequency": 261.6255653005986,
     "min_pitch_semitones": -36.0,
     "max_pitch_semitones": 60.0,
+    "scl_tuning": "C:\\Users\\teemu\\Documents\\nephos_data\\scala_scales\\Scales\\penta_opt.scl",
+    "tuning_amount": 0.0,
+    "envelope_attack": 0.005,
+    "envelope_release": 0.05,
+    "phase_randomization": 0.0,
+    "oscillator_morph": 0.5,
     "y_to_pitch_mapping": [
         {
             "x": 0.0,
             "y": 0.0
+        },
+        {
+            "x": 0.4,
+            "y": 0.5
+        },
+        {
+            "x": 0.6,
+            "y": 0.55
         },
         {
             "x": 1.0,
@@ -25,13 +40,7 @@
         },
         {
             "x": 1.0,
-            "y": -12.0
+            "y": -18.0
         }
-    ],
-    "scl_tuning": "C:\\Users\\teemu\\Documents\\nephos_data\\scala_scales\\Scales\\penta_opt.scl",
-    "tuning_amount": 0.99,
-    "envelope_attack": 0.005,
-    "envelope_release": 0.05,
-    "phase_randomization": 0.0,
-    "oscillator_morph": 0.5
+    ]
 }
