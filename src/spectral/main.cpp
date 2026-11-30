@@ -18,6 +18,104 @@
 #include "../../Common/xen_ambisonics.h"
 #include "../../Common/xap_breakpoint_envelope.h"
 #include "sst/basic-blocks/dsp/EllipticBlepOscillators.h"
+#include "vcv_wavetable/minblep.hpp"
+#include "vcv_wavetable/Wavetable.hpp"
+
+struct WaveTableOscillator
+{
+    Wavetable wavetable;
+    rack::dsp::MinBlepGenerator<16, 16, float> syncMinBleps;
+    sst::basic_blocks::dsp::OnePoleLag<float, true> waveposlag;
+    WaveTableOscillator()
+    {
+        wavetable.setQuality(8);
+        wavetable.reset();
+        wavetable.load(
+            R"(C:\ProgramData\Surge XT\wavetables_3rdparty\Emu\Digital Simple\Sine Interest.wav)");
+        std::cout << "wavetable has " << wavetable.getWaveCount() << " waves\n";
+    }
+    float getWave(float index, float pos, float octave)
+    {
+        // Get wave indexes
+        float indexF = index - std::trunc(index);
+        size_t index0 = std::trunc(index);
+        size_t index1 = (index0 + 1) % (wavetable.waveLen * wavetable.quality);
+        // Get position indexes
+        float posF = pos - std::trunc(pos);
+        size_t pos0 = std::trunc(pos);
+        size_t pos1 = pos0 + 1;
+        // Get octave index
+        // float octaveF = octave - std::trunc(octave);
+        size_t octave0 = std::trunc(octave);
+        octave0 = std::min(octave0, wavetable.octaves - 1);
+        // size_t octave1 = octave0 + 1;
+
+        // Linearly interpolate wave index
+        float out = rack::math::crossfade(wavetable.interpolatedAt(octave0, pos0, index0),
+                                          wavetable.interpolatedAt(octave0, pos0, index1), indexF);
+        // Interpolate octave
+        // if (octaveF > 0.f && octave1 < wavetable.octaves) {
+        // 	float out1 = crossfade(wavetable.interpolatedAt(octave1, pos0, index0),
+        // wavetable.interpolatedAt(octave1, pos0, index1), indexF); 	out = crossfade(out, out1,
+        // octaveF);
+        // }
+        // Linearly interpolate position if needed
+        if (posF > 0.f)
+        {
+            float out1 =
+                rack::math::crossfade(wavetable.interpolatedAt(octave0, pos1, index0),
+                                      wavetable.interpolatedAt(octave0, pos1, index1), indexF);
+            // Interpolate octave
+            // if (octaveF > 0.f && octave1 < wavetable.octaves) {
+            // 	float out2 = crossfade(wavetable.interpolatedAt(octave1, pos1, index0),
+            // wavetable.interpolatedAt(octave1, pos1, index1), indexF); 	out1 =
+            // crossfade(out1, out2, octaveF);
+            // }
+            out = rack::math::crossfade(out, out1, posF);
+        }
+        return out;
+    }
+    float freq = 0.0f;
+    double sr = 0.0f;
+    double invsr = 0.0f;
+    float phase_ = 0.0f;
+    void setFrequency(float hz) { freq = hz; }
+    void setSampleRate(float hz)
+    {
+        sr = hz;
+        invsr = 1.0 / hz;
+        waveposlag.setRateInMilliseconds(10.0, sr, 1.0 / 1.0);
+        waveposlag.snapTo(0.0f);
+    }
+
+    float step()
+    {
+        float phase = phase_;
+        // Delta phase can be negative
+        float deltaPhase = freq * invsr * 1.0f;
+        phase += deltaPhase;
+        // Wrap phase
+        phase -= std::floor(phase);
+        phase_ = phase;
+        float index = phase * wavetable.waveLen * wavetable.quality;
+        float octave = std::log2(invsr / 2 / freq);
+        // Get wavetable position, scaled from 0 to (waveCount - 1)
+        float pos = waveposlag.getValue();
+        waveposlag.process();
+        // pos = simd::clamp(pos);
+        int waveCount = wavetable.getWaveCount();
+        pos *= (waveCount - 1);
+
+        // if (c == 0)
+        //     lastPos = pos[0];
+
+        // Get wave output serially
+        int ccs = 0; // std::min(4, channels - c);
+        float out = 0.f;
+        out = getWave(index, pos, octave);
+        return out;
+    }
+};
 
 template <typename T> inline T wrap_value_no_loop(const T minval, const T val, const T maxval)
 {
@@ -524,8 +622,48 @@ inline void render_image_synth_json_settings(std::string jsonpath)
     }
 }
 
+inline void test_vcv_wavetable()
+{
+    WaveTableOscillator osc;
+    float sr = 44100.0;
+    osc.setSampleRate(sr);
+
+    choc::audio::AudioFileProperties props;
+    props.bitDepth = choc::audio::BitDepth::float32;
+    props.numChannels = 1;
+    props.sampleRate = sr;
+    choc::audio::WAVAudioFileFormat<true> wavformat;
+    auto writer = wavformat.createWriter(
+        R"(C:\develop\nephos\build\SpectralTesting_artefacts\Release\wt_test01.wav)", props);
+    unsigned int outlen = sr * 10.0;
+    choc::buffer::ChannelArrayBuffer<float> buf(1, outlen);
+    buf.clear();
+    xenakios::Envelope wave_env;
+    wave_env.addPoint({0.0, 0.0});
+    wave_env.addPoint({4.0, 1.0});
+    wave_env.addPoint({6.0, 1.0});
+    wave_env.addPoint({10.0, 0.0});
+    xenakios::Envelope pitch_env;
+    pitch_env.addPoint({0.0, 0.0});
+    pitch_env.addPoint({5.0, -36.0});
+    for (int i = 0; i < outlen; ++i)
+    {
+        if (i % 64 == 0)
+        {
+            float tpos = i / sr;
+            osc.waveposlag.setTarget(wave_env.getValueAtPosition(tpos));
+            float pitch = pitch_env.getValueAtPosition(tpos);
+            osc.setFrequency(261.0 * std::pow(2.0, 1.0 / 12 * pitch));
+        }
+        buf.getSample(0, i) = osc.step() * 0.5;
+    }
+    writer->appendFrames(buf.getView());
+}
+
 int main(int argc, char **argv)
 {
+    test_vcv_wavetable();
+    return 0;
     if (argc >= 2)
     {
         render_image_synth_json_settings(argv[1]);

@@ -90,7 +90,9 @@ juce_add_console_app(SpectralTesting
 
 target_sources(SpectralTesting
     PRIVATE
-        src/spectral/main.cpp)
+        src/spectral/main.cpp
+        src/spectral/vcv_wavetable/pffft.c
+        )
     
 target_compile_definitions(SpectralTesting
 PRIVATE

@@ -5,7 +5,7 @@
     "azimuth_offset_degrees": 180.0,
     "output_filename": "jsontest2b.wav",
     "spectrogram_filenamea": "koe.png",
-    "volume_image": "C:\\develop\\nephos\\src\\spectral\\test_images\\img2.png",
+    "volume_image": "C:\\develop\\nephos\\src\\spectral\\test_images\\img3.png",
     "azimuth_image": "C:\\develop\\nephos\\src\\spectral\\test_images\\img12_all_black.png",
     "elevation_image":"C:\\develop\\nephos\\src\\spectral\\test_images\\vertical_gradient_01b.png",
     "oscwave_image": "C:\\develop\\nephos\\src\\spectral\\test_images\\azimuth_test_04.png",
