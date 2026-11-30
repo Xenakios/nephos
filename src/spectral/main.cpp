@@ -19,6 +19,19 @@
 #include "../../Common/xap_breakpoint_envelope.h"
 #include "sst/basic-blocks/dsp/EllipticBlepOscillators.h"
 
+template <typename T> inline T wrap_value_no_loop(const T minval, const T val, const T maxval)
+{
+    assert(maxval > minval);
+    const T range = maxval - minval;
+
+    // Normalize val into [0, range)
+    T temp = std::fmod(val - minval, range);
+    if (temp < T(0))
+        temp += range;
+
+    return minval + temp;
+}
+
 inline double quantize_pitch_binary(Tunings::Tuning &tuning, double sourcepitch, double threshold,
                                     int tuning_offset)
 {
@@ -163,10 +176,10 @@ struct ImageSynth
     std::array<Oscillator, num_oscillators> oscillators;
     int num_active_oscillators = 0;
     std::array<int, num_oscillators> oscillator_indices;
-    juce::Image sourceimage;
+    juce::Image volume_image;
     juce::Image azimuth_image;
     juce::Image oscwave_image;
-    std::minstd_rand0 rng;
+    std::minstd_rand0 rng{123457};
     double samplerate = 0.0;
     double phase = 0.0;
     double out_dur = 0.0;
@@ -180,7 +193,7 @@ struct ImageSynth
 
     void load_image_from_file(juce::String path, int whichtarget)
     {
-        if (!sourceimage.isValid() && whichtarget != IT_VOLUME)
+        if (!volume_image.isValid() && whichtarget != IT_VOLUME)
             throw std::runtime_error("volume image must be set first");
         auto temp = juce::ImageFileFormat::loadFrom(path);
         if (!(temp.isValid()))
@@ -193,35 +206,23 @@ struct ImageSynth
         }
         if (whichtarget == IT_VOLUME)
         {
-            sourceimage = temp;
+            volume_image = temp;
             num_active_oscillators = temp.getHeight();
+        }
+        if (!(temp.getWidth() == volume_image.getWidth() &&
+              temp.getHeight() >= volume_image.getHeight()))
+        {
+            std::cout << "adjusting oscillator parameter image size\n";
+            temp = temp.rescaled(volume_image.getWidth(), volume_image.getHeight());
         }
         if (whichtarget == IT_AZIMUTH)
         {
-            if (temp.getWidth() == sourceimage.getWidth() &&
-                temp.getHeight() >= sourceimage.getHeight())
-            {
-                azimuth_image = temp;
-            }
-            else
-            {
-                std::cout << "adjusting azimuth image size\n";
-                azimuth_image = temp.rescaled(sourceimage.getWidth(), sourceimage.getHeight());
-            }
+            azimuth_image = temp;
         }
 
         if (whichtarget == IT_OSCWAVE)
         {
-            if (temp.getWidth() == sourceimage.getWidth() &&
-                temp.getHeight() >= sourceimage.getHeight())
-            {
-                oscwave_image = temp;
-            }
-            else
-            {
-                std::cout << "adjusting osc wave image size\n";
-                oscwave_image = temp.rescaled(sourceimage.getWidth(), sourceimage.getHeight());
-            }
+            oscwave_image = temp;
         }
     }
     // create an image that approximately shows how the tuning and
@@ -230,15 +231,15 @@ struct ImageSynth
     // take into account the oscillator waveform, amplitude modulation sidebands etc
     juce::Image generate_quasi_spectrogram(Tunings::Tuning &tuning, double tuning_amount)
     {
-        juce::Image result{juce::Image::ARGB, sourceimage.getWidth(), sourceimage.getHeight(),
+        juce::Image result{juce::Image::ARGB, volume_image.getWidth(), volume_image.getHeight(),
                            true};
-        int sh = sourceimage.getHeight();
+        int sh = volume_image.getHeight();
         int nonblackcount = 0;
-        for (int x = 0; x < sourceimage.getWidth(); ++x)
+        for (int x = 0; x < volume_image.getWidth(); ++x)
         {
             for (int y = 0; y < sh; ++y)
             {
-                auto pix = sourceimage.getPixelAt(x, y);
+                auto pix = volume_image.getPixelAt(x, y);
                 float bri = pix.getBrightness();
                 if (bri > 0.0f)
                 {
@@ -267,6 +268,7 @@ struct ImageSynth
     double phase_randomization = 1.0;
     int ambisonics_order = 0;
     int num_out_chans = 0;
+    float azimuth_offset = 0.0;
     xenakios::Envelope y_to_pitch_map;
     xenakios::Envelope y_to_volume_map;
     void prepare(double sample_rate, int a_ambisonics_order, double outduration,
@@ -315,11 +317,11 @@ struct ImageSynth
     {
         alignas(32) float sumbuf[blocksize][64] = {0.0};
         int outdursamples = out_dur * samplerate;
-        int imgcolumn = (double)sourceimage.getWidth() / outdursamples * phase;
-        imgcolumn = std::clamp(imgcolumn, 0, sourceimage.getWidth() - 1);
+        int imgcolumn = (double)volume_image.getWidth() / outdursamples * phase;
+        imgcolumn = std::clamp(imgcolumn, 0, volume_image.getWidth() - 1);
         phase += blocksize;
         std::for_each(oscillator_indices.begin(), oscillator_indices.end(), [&](std::size_t j) {
-            float gain = sourceimage.getPixelAt(imgcolumn, j).getBrightness();
+            float gain = volume_image.getPixelAt(imgcolumn, j).getBrightness();
             gain = gain * gain;
             float oscmorph = oscwave_image.getPixelAt(imgcolumn, j).getBrightness();
             oscmorph = 0.5 - oscmorph * 0.5;
@@ -328,6 +330,7 @@ struct ImageSynth
             {
                 float azimuth = azimuth_image.getPixelAt(imgcolumn, j).getBrightness();
                 azimuth = juce::jmap<float>(azimuth, 0.0f, 1.0f, -180.0f, 180.0f);
+                azimuth = wrap_value_no_loop(-180.0f, azimuth + azimuth_offset, 180.0f);
                 azimuth = degreesToRadians(azimuth);
                 float x, y, z;
                 sphericalToCartesian(azimuth, 0.0f, x, y, z);
@@ -410,6 +413,7 @@ inline void render_image_synth(choc::value::ValueView state)
     double falltime = std::clamp(state["envelope_release"].getWithDefault(0.01), 0.001, 1.0);
     double tuning_amount = std::clamp(state["tuning_amount"].getWithDefault(0.00), 0.0, 1.0);
     double oscmorph = std::clamp(state["oscillator_morph"].getWithDefault(0.5), 0.0, 1.0);
+    double azi_offset = state["azimuth_offset_degrees"].getWithDefault(0.0);
     juce::ScopedJuceInitialiser_GUI gui_init;
     auto syn = std::make_unique<ImageSynth>();
     syn->center_frequency = std::clamp(
@@ -424,6 +428,7 @@ inline void render_image_synth(choc::value::ValueView state)
         syn->max_pitch_semitones += 1.0;
     syn->phase_randomization =
         std::clamp(state["phase_randomization"].getWithDefault(1.0), 0.0, 1.0);
+    syn->azimuth_offset = azi_offset;
     if (state.hasObjectMember("y_to_pitch_mapping"))
     {
         auto ytopitchmap = state["y_to_pitch_mapping"];
