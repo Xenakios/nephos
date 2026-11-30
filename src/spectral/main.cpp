@@ -285,7 +285,8 @@ struct ImageSynth
         float outgain = 0.0f;
         bool active = false;
         alignas(16) float ambicoeffs[64] = {0.0f};
-        alignas(32) float output_buffer[blocksize * 17] = {0.0f};
+        alignas(32) float output_buffer[blocksize * 65] = {0.0f};
+        bool rendered_silence = false;
         SplitOnePoleFilter<float> gainfilter;
         void reset(double sr, double frequency_hz, double ogain, double initphase, double risetime,
                    double falltime, double oscmorph)
@@ -298,12 +299,13 @@ struct ImageSynth
             outgain = ogain;
             gainfilter.setRiseFall(sr, risetime, falltime);
         }
-        void process_block_to_owned_buffer(float gain, float oscmorph, bool &all_silence)
+        void process_block_to_owned_buffer(float gain, float oscmorph)
         {
-            process_block(output_buffer, gain, oscmorph, all_silence);
+            process_block(output_buffer, gain, oscmorph);
         }
-        void process_block(float *__restrict buffer, float gain, float oscmorph, bool &all_silence)
+        void process_block(float *__restrict buffer, float gain, float oscmorph)
         {
+            rendered_silence = false;
             const float cut_th = juce::Decibels::decibelsToGain(-72.0);
             float invsr = 1.0 / samplerate;
             int silence_counter = 0;
@@ -324,7 +326,7 @@ struct ImageSynth
             }
             if (silence_counter == blocksize)
             {
-                all_silence = true;
+                rendered_silence = true;
             }
         }
     };
@@ -393,13 +395,14 @@ struct ImageSynth
             }
         }
     }
+    // create an image that approximately shows how the tuning and
+    // other transformations affect the original image
+    // it obviously isn't an actual audio spectrogram because this doesn't
+    // take into account the oscillator waveform, amplitude modulation sidebands etc
     juce::Image generate_quasi_spectrogram(Tunings::Tuning &tuning, double tuning_amount)
     {
         juce::Image result{juce::Image::ARGB, sourceimage.getWidth(), sourceimage.getHeight(),
                            true};
-        // juce::Graphics g{result};
-        // g.fillAll(juce::Colours::black);
-
         int sh = sourceimage.getHeight();
         int nonblackcount = 0;
         for (int x = 0; x < sourceimage.getWidth(); ++x)
@@ -433,10 +436,13 @@ struct ImageSynth
     double min_pitch_semitones = -36.0;
     double max_pitch_semitones = 60.0f;
     double phase_randomization = 1.0;
+    int ambisonics_order = 0;
+    int num_out_chans = 0;
     xenakios::Envelope y_to_pitch_map;
     xenakios::Envelope y_to_volume_map;
-    void prepare(double sample_rate, double outduration, Tunings::Tuning &tuning,
-                 double tuning_amount, double risetime, double falltime, double oscmorph)
+    void prepare(double sample_rate, int a_ambisonics_order, double outduration,
+                 Tunings::Tuning &tuning, double tuning_amount, double risetime, double falltime,
+                 double oscmorph)
     {
         if (num_active_oscillators == 0)
             throw std::runtime_error("prepare called before source image set");
@@ -451,6 +457,8 @@ struct ImageSynth
             y_to_volume_map.addPoint({0.0, 0.0});
             y_to_volume_map.addPoint({1.0, 0.0});
         }
+        ambisonics_order = a_ambisonics_order;
+        num_out_chans = ambisonicOrderNumChannels(ambisonics_order);
         std::iota(oscillator_indices.begin(), oscillator_indices.end(), 0);
         out_dur = outduration;
         samplerate = sample_rate;
@@ -477,7 +485,6 @@ struct ImageSynth
     void process_block(float **__restrict buffer)
     {
         alignas(32) float sumbuf[blocksize][64] = {0.0};
-        alignas(32) float voicebuf[blocksize];
         int outdursamples = out_dur * samplerate;
         int imgcolumn = (double)sourceimage.getWidth() / outdursamples * phase;
         imgcolumn = std::clamp(imgcolumn, 0, sourceimage.getWidth() - 1);
@@ -487,24 +494,31 @@ struct ImageSynth
             gain = gain * gain;
             float oscmorph = oscwave_image.getPixelAt(imgcolumn, j).getBrightness();
             oscmorph = 0.5 - oscmorph * 0.5;
-            bool was_silence = false;
-            oscillators[j].process_block_to_owned_buffer(gain, oscmorph, was_silence);
-            // oscillators[j].process_block(voicebuf, gain, was_silence);
-            if (!was_silence)
+            oscillators[j].process_block_to_owned_buffer(gain, oscmorph);
+            if (!oscillators[j].rendered_silence)
             {
                 float azimuth = azimuth_image.getPixelAt(imgcolumn, j).getBrightness();
                 azimuth = juce::jmap<float>(azimuth, 0.0f, 1.0f, -180.0f, 180.0f);
                 azimuth = degreesToRadians(azimuth);
                 float x, y, z;
                 sphericalToCartesian(azimuth, 0.0f, x, y, z);
-                alignas(32) float updatedcoeffs[16];
-                SHEval3(x, y, z, updatedcoeffs);
-                for (int ch = 0; ch < 16; ++ch)
+                alignas(32) float updatedcoeffs[64];
+                if (ambisonics_order == 1)
+                    SHEval1(x, y, z, updatedcoeffs);
+                if (ambisonics_order == 2)
+                    SHEval2(x, y, z, updatedcoeffs);
+                if (ambisonics_order == 3)
+                    SHEval3(x, y, z, updatedcoeffs);
+                if (ambisonics_order == 4)
+                    SHEval4(x, y, z, updatedcoeffs);
+                if (ambisonics_order == 5)
+                    SHEval5(x, y, z, updatedcoeffs);
+                for (int ch = 0; ch < 64; ++ch)
                     updatedcoeffs[ch] *= n3d2sn3d[ch];
                 float *__restrict acoefs = oscillators[j].ambicoeffs;
                 float *__restrict vobuf = oscillators[j].output_buffer;
                 float vgain = oscillators[j].outgain;
-                for (int ch = 0; ch < 16; ++ch)
+                for (int ch = 0; ch < num_out_chans; ++ch)
                 {
                     float step = (updatedcoeffs[ch] - acoefs[ch]) / blocksize;
                     float a = acoefs[ch];
@@ -514,22 +528,28 @@ struct ImageSynth
                         a += step;
                     }
                 }
-                for (int ch = 0; ch < 16; ++ch)
+                for (int ch = 0; ch < num_out_chans; ++ch)
                 {
                     acoefs[ch] = updatedcoeffs[ch];
                 }
             }
         });
-        for (int ch = 0; ch < 16; ++ch)
-            for (int i = 0; i < blocksize; ++i)
+        for (int i = 0; i < blocksize; ++i)
+            for (int ch = 0; ch < num_out_chans; ++ch)
                 buffer[ch][i] = 0.0f;
+        const float attengain = 1.0 / 8.0;
         for (int j = 0; j < oscillators.size(); ++j)
-            for (int ch = 0; ch < 16; ++ch)
-                for (int i = 0; i < blocksize; ++i)
-                {
-                    buffer[ch][i] +=
-                        (1.0 / 8) * oscillators[j].output_buffer[(ch + 1) * blocksize + i];
-                }
+        {
+            if (!oscillators[j].rendered_silence)
+            {
+                for (int ch = 0; ch < num_out_chans; ++ch)
+                    for (int i = 0; i < blocksize; ++i)
+                    {
+                        buffer[ch][i] +=
+                            attengain * oscillators[j].output_buffer[(ch + 1) * blocksize + i];
+                    }
+            }
+        }
     }
     ImageSynth() {}
 };
@@ -551,6 +571,8 @@ inline void render_image_synth(choc::value::ValueView state)
 {
     double outdur = std::clamp(state["output_duration"].getWithDefault(1.0), 1.0, 120.0);
     double samplerate = state["samplerate"].getWithDefault(44100.0);
+    int amborder = std::clamp(state["ambisonics_order"].getWithDefault(3), 1, 5);
+    unsigned int numoutchans = ambisonicOrderNumChannels(amborder);
     std::string outfilename = state["output_filename"].getWithDefault("");
     std::string vol_image = state["volume_image"].getWithDefault("");
     std::string azi_image = state["azimuth_image"].getWithDefault("");
@@ -599,7 +621,7 @@ inline void render_image_synth(choc::value::ValueView state)
     syn->load_image_from_file(vol_image, ImageSynth::IT_VOLUME);
     syn->load_image_from_file(azi_image, ImageSynth::IT_AZIMUTH);
     syn->load_image_from_file(owave_image, ImageSynth::IT_OSCWAVE);
-    syn->prepare(sr, outlenseconds, tuning, tuning_amount, risetime, falltime, oscmorph);
+    syn->prepare(sr, amborder, outlenseconds, tuning, tuning_amount, risetime, falltime, oscmorph);
     if (state.hasObjectMember("spectrogram_filename"))
     {
         std::string fn = state["spectrogram_filename"].getWithDefault("");
@@ -613,9 +635,9 @@ inline void render_image_synth(choc::value::ValueView state)
         format.writeImageToStream(img, *ostream);
         return;
     }
-    choc::buffer::ChannelArrayBuffer<float> outbuffer{16, ImageSynth::blocksize};
+    choc::buffer::ChannelArrayBuffer<float> outbuffer{numoutchans, ImageSynth::blocksize};
     choc::audio::AudioFileProperties props;
-    props.numChannels = 16;
+    props.numChannels = numoutchans;
     props.sampleRate = sr;
     props.bitDepth = choc::audio::BitDepth::float32;
     choc::audio::WAVAudioFileFormat<true> wavformat;

@@ -4,6 +4,7 @@
 
 template <typename T> inline T degreesToRadians(T degrees) { return degrees * (M_PI / 180.0); }
 
+inline constexpr int ambisonicOrderNumChannels(int order) { return (order + 1) * (order + 1); }
 // taken from the IEM plugins code
 // https://plugins.iem.at/
 

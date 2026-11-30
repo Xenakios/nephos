@@ -1,8 +1,9 @@
 {
     "output_duration": 20.0,
     "samplerate": 44100,
+    "ambisonics_order": 2,
     "output_filename": "jsontest2b.wav",
-    "spectrogram_filename": "koe.png",
+    "spectrogram_filenamea": "koe.png",
     "volume_image": "C:\\develop\\nephos\\src\\spectral\\test_images\\less_heigth.png",
     "azimuth_image": "C:\\develop\\nephos\\src\\spectral\\test_images\\azimuth_test_05.png",
     "oscwave_image": "C:\\develop\\nephos\\src\\spectral\\test_images\\azimuth_test_04.png",

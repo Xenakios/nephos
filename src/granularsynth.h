@@ -44,8 +44,6 @@ using namespace sst::basic_blocks::mod_matrix;
 inline constexpr int granul_block_size = 8;
 inline constexpr uint8_t maxAmbiSonicOrder = 7;
 
-inline constexpr int ambisonicOrderNumChannels(int order) { return (order + 1) * (order + 1); }
-
 template <typename T> inline int sgn(T val) { return (T(0) < val) - (val < T(0)); }
 
 enum GOSCILLATOR
