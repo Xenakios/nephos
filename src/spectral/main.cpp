@@ -178,6 +178,7 @@ struct ImageSynth
     std::array<int, num_oscillators> oscillator_indices;
     juce::Image volume_image;
     juce::Image azimuth_image;
+    juce::Image elevation_image;
     juce::Image oscwave_image;
     std::minstd_rand0 rng{123457};
     double samplerate = 0.0;
@@ -219,7 +220,10 @@ struct ImageSynth
         {
             azimuth_image = temp;
         }
-
+        if (whichtarget == IT_ELEVATION)
+        {
+            elevation_image = temp;
+        }
         if (whichtarget == IT_OSCWAVE)
         {
             oscwave_image = temp;
@@ -332,8 +336,12 @@ struct ImageSynth
                 azimuth = juce::jmap<float>(azimuth, 0.0f, 1.0f, -180.0f, 180.0f);
                 azimuth = wrap_value_no_loop(-180.0f, azimuth + azimuth_offset, 180.0f);
                 azimuth = degreesToRadians(azimuth);
+                float elevation = elevation_image.getPixelAt(imgcolumn, j).getBrightness();
+                elevation = juce::jmap<float>(elevation, 0.0f, 1.0f, -180.0f, 180.0f);
+                elevation = wrap_value_no_loop(-180.0f, elevation + 90.0f, 180.0f);
+                elevation = degreesToRadians(elevation);
                 float x, y, z;
-                sphericalToCartesian(azimuth, 0.0f, x, y, z);
+                sphericalToCartesian(azimuth, elevation, x, y, z);
                 alignas(32) float updatedcoeffs[64];
                 if (ambisonics_order == 1)
                     SHEval1(x, y, z, updatedcoeffs);
@@ -408,6 +416,7 @@ inline void render_image_synth(choc::value::ValueView state)
     std::string outfilename = state["output_filename"].getWithDefault("");
     std::string vol_image = state["volume_image"].getWithDefault("");
     std::string azi_image = state["azimuth_image"].getWithDefault("");
+    std::string elev_image = state["elevation_image"].getWithDefault("");
     std::string owave_image = state["oscwave_image"].getWithDefault("");
     double risetime = std::clamp(state["envelope_attack"].getWithDefault(0.01), 0.001, 1.0);
     double falltime = std::clamp(state["envelope_release"].getWithDefault(0.01), 0.001, 1.0);
@@ -454,6 +463,7 @@ inline void render_image_synth(choc::value::ValueView state)
     }
     syn->load_image_from_file(vol_image, ImageSynth::IT_VOLUME);
     syn->load_image_from_file(azi_image, ImageSynth::IT_AZIMUTH);
+    syn->load_image_from_file(elev_image, ImageSynth::IT_ELEVATION);
     syn->load_image_from_file(owave_image, ImageSynth::IT_OSCWAVE);
     syn->prepare(sr, amborder, outlenseconds, tuning, tuning_amount, risetime, falltime, oscmorph);
     if (state.hasObjectMember("spectrogram_filename"))
