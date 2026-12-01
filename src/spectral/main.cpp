@@ -309,7 +309,8 @@ struct ImageSynth
         if (!(temp.isValid()))
         {
             std::cout << "could not load image file, substituting with all black image\n";
-            num_active_oscillators = 600;
+            if (num_active_oscillators == 0)
+                std::cout << "active oscillators should not be 0\n";
             temp = juce::Image{juce::Image::ARGB, 1200, num_active_oscillators, true};
             juce::Graphics g{temp};
             g.fillAll(juce::Colours::black);
@@ -404,7 +405,7 @@ struct ImageSynth
 
         wt.setQuality(8);
         wt.reset();
-        wt.load(R"(C:\ProgramData\Surge XT\wavetables\Basic\Sine Octaves HQ.wav)");
+        // wt.load(R"(C:\ProgramData\Surge XT\wavetables\Basic\Sine Octaves HQ.wav)");
         std::cout << "wavetable has " << wt.getWaveCount() << " waves\n";
 
         ambisonics_order = a_ambisonics_order;
@@ -442,78 +443,80 @@ struct ImageSynth
         int imgcolumn = (double)volume_image.getWidth() / outdursamples * phase;
         imgcolumn = std::clamp(imgcolumn, 0, volume_image.getWidth() - 1);
         phase += blocksize;
-        std::for_each(oscillator_indices.begin(), oscillator_indices.end(), [&](std::size_t j) {
-            float gain = volume_image.getPixelAt(imgcolumn, j).getBrightness();
-            gain = gain * gain;
-            float oscmorph = oscwave_image.getPixelAt(imgcolumn, j).getBrightness();
-            oscmorph = oscmorph;
-            oscillators[j].process_block_to_owned_buffer<1>(gain, oscmorph);
-            if (!oscillators[j].rendered_silence)
-            {
-                ++nonsilentvoiceblocks;
-                float azimuth = azimuth_image.getPixelAt(imgcolumn, j).getBrightness();
-                azimuth = juce::jmap<float>(azimuth, 0.0f, 1.0f, -180.0f, 180.0f);
-                azimuth = wrap_value_no_loop(-180.0f, azimuth + azimuth_offset, 180.0f);
-                azimuth = degreesToRadians(azimuth);
-                float elevation = elevation_image.getPixelAt(imgcolumn, j).getBrightness();
-                elevation = juce::jmap<float>(elevation, 0.0f, 1.0f, -180.0f, 180.0f);
-                elevation = wrap_value_no_loop(-180.0f, elevation + 180.0f, 180.0f);
-                elevation = degreesToRadians(elevation);
-                if (oscillators[j].prior_azimuth_radians != azimuth ||
-                    oscillators[j].prior_elevation_radians != elevation)
+        std::for_each(
+            oscillator_indices.begin(), oscillator_indices.begin() + num_active_oscillators,
+            [&](std::size_t j) {
+                float gain = volume_image.getPixelAt(imgcolumn, j).getBrightness();
+                gain = gain * gain;
+                float oscmorph = oscwave_image.getPixelAt(imgcolumn, j).getBrightness();
+                oscmorph = oscmorph;
+                oscillators[j].process_block_to_owned_buffer<1>(gain, oscmorph);
+                if (!oscillators[j].rendered_silence)
                 {
-                    ++changedspatialcoordinates;
-                    oscillators[j].prior_azimuth_radians = azimuth;
-                    oscillators[j].prior_elevation_radians = elevation;
-                    float x, y, z;
-                    sphericalToCartesian(azimuth, elevation, x, y, z);
-                    alignas(32) float updatedcoeffs[64];
-                    if (ambisonics_order == 1)
-                        SHEval1(x, y, z, updatedcoeffs);
-                    if (ambisonics_order == 2)
-                        SHEval2(x, y, z, updatedcoeffs);
-                    if (ambisonics_order == 3)
-                        SHEval3(x, y, z, updatedcoeffs);
-                    if (ambisonics_order == 4)
-                        SHEval4(x, y, z, updatedcoeffs);
-                    if (ambisonics_order == 5)
-                        SHEval5(x, y, z, updatedcoeffs);
-                    for (int ch = 0; ch < 64; ++ch)
-                        updatedcoeffs[ch] *= n3d2sn3d[ch];
-                    float *__restrict acoefs = oscillators[j].ambicoeffs;
-                    float *__restrict vobuf = oscillators[j].output_buffer;
-                    float vgain = oscillators[j].outgain;
-                    for (int ch = 0; ch < num_out_chans; ++ch)
+                    ++nonsilentvoiceblocks;
+                    float azimuth = azimuth_image.getPixelAt(imgcolumn, j).getBrightness();
+                    azimuth = juce::jmap<float>(azimuth, 0.0f, 1.0f, -180.0f, 180.0f);
+                    azimuth = wrap_value_no_loop(-180.0f, azimuth + azimuth_offset, 180.0f);
+                    azimuth = degreesToRadians(azimuth);
+                    float elevation = elevation_image.getPixelAt(imgcolumn, j).getBrightness();
+                    elevation = juce::jmap<float>(elevation, 0.0f, 1.0f, -180.0f, 180.0f);
+                    elevation = wrap_value_no_loop(-180.0f, elevation + 180.0f, 180.0f);
+                    elevation = degreesToRadians(elevation);
+                    if (oscillators[j].prior_azimuth_radians != azimuth ||
+                        oscillators[j].prior_elevation_radians != elevation)
                     {
-                        float step = (updatedcoeffs[ch] - acoefs[ch]) / blocksize;
-                        float a = acoefs[ch];
-                        for (int i = 0; i < blocksize; ++i)
+                        ++changedspatialcoordinates;
+                        oscillators[j].prior_azimuth_radians = azimuth;
+                        oscillators[j].prior_elevation_radians = elevation;
+                        float x, y, z;
+                        sphericalToCartesian(azimuth, elevation, x, y, z);
+                        alignas(32) float updatedcoeffs[64];
+                        if (ambisonics_order == 1)
+                            SHEval1(x, y, z, updatedcoeffs);
+                        if (ambisonics_order == 2)
+                            SHEval2(x, y, z, updatedcoeffs);
+                        if (ambisonics_order == 3)
+                            SHEval3(x, y, z, updatedcoeffs);
+                        if (ambisonics_order == 4)
+                            SHEval4(x, y, z, updatedcoeffs);
+                        if (ambisonics_order == 5)
+                            SHEval5(x, y, z, updatedcoeffs);
+                        for (int ch = 0; ch < 64; ++ch)
+                            updatedcoeffs[ch] *= n3d2sn3d[ch];
+                        float *__restrict acoefs = oscillators[j].ambicoeffs;
+                        float *__restrict vobuf = oscillators[j].output_buffer;
+                        float vgain = oscillators[j].outgain;
+                        for (int ch = 0; ch < num_out_chans; ++ch)
                         {
-                            vobuf[(ch + 1) * blocksize + i] = vobuf[i] * a * vgain;
-                            a += step;
+                            float step = (updatedcoeffs[ch] - acoefs[ch]) / blocksize;
+                            float a = acoefs[ch];
+                            for (int i = 0; i < blocksize; ++i)
+                            {
+                                vobuf[(ch + 1) * blocksize + i] = vobuf[i] * a * vgain;
+                                a += step;
+                            }
+                        }
+                        for (int ch = 0; ch < num_out_chans; ++ch)
+                        {
+                            acoefs[ch] = updatedcoeffs[ch];
                         }
                     }
-                    for (int ch = 0; ch < num_out_chans; ++ch)
+                    else
                     {
-                        acoefs[ch] = updatedcoeffs[ch];
-                    }
-                }
-                else
-                {
-                    float vgain = oscillators[j].outgain;
-                    float *__restrict acoefs = oscillators[j].ambicoeffs;
-                    float *__restrict vobuf = oscillators[j].output_buffer;
-                    for (int ch = 0; ch < num_out_chans; ++ch)
-                    {
-                        float a = acoefs[ch];
-                        for (int i = 0; i < blocksize; ++i)
+                        float vgain = oscillators[j].outgain;
+                        float *__restrict acoefs = oscillators[j].ambicoeffs;
+                        float *__restrict vobuf = oscillators[j].output_buffer;
+                        for (int ch = 0; ch < num_out_chans; ++ch)
                         {
-                            vobuf[(ch + 1) * blocksize + i] = vobuf[i] * a * vgain;
+                            float a = acoefs[ch];
+                            for (int i = 0; i < blocksize; ++i)
+                            {
+                                vobuf[(ch + 1) * blocksize + i] = vobuf[i] * a * vgain;
+                            }
                         }
                     }
                 }
-            }
-        });
+            });
         for (int i = 0; i < blocksize; ++i)
             for (int ch = 0; ch < num_out_chans; ++ch)
                 buffer[ch][i] = 0.0f;
@@ -626,6 +629,11 @@ inline void render_image_synth(choc::value::ValueView state)
     props.bitDepth = choc::audio::BitDepth::float32;
     choc::audio::WAVAudioFileFormat<true> wavformat;
     auto writer = wavformat.createWriter(outfilename, props);
+    if (!writer)
+    {
+        std::cout << "could not create wav writer for file : " << outfilename << "\n";
+        return;
+    }
     double benchmarkaccum = 0.0;
     int benchcounter = 0;
     int outcounter = 0;
