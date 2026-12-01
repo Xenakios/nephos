@@ -23,23 +23,16 @@
 
 struct WaveTableOscillator
 {
-    Wavetable wavetable;
+    Wavetable *wavetable = nullptr;
     rack::dsp::MinBlepGenerator<16, 16, float> syncMinBleps;
     sst::basic_blocks::dsp::OnePoleLag<float, true> waveposlag;
-    WaveTableOscillator()
-    {
-        wavetable.setQuality(8);
-        wavetable.reset();
-        wavetable.load(
-            R"(C:\ProgramData\Surge XT\wavetables_3rdparty\Emu\Digital Simple\Sine Interest.wav)");
-        std::cout << "wavetable has " << wavetable.getWaveCount() << " waves\n";
-    }
+    WaveTableOscillator() {}
     float getWave(float index, float pos, float octave)
     {
         // Get wave indexes
         float indexF = index - std::trunc(index);
         size_t index0 = std::trunc(index);
-        size_t index1 = (index0 + 1) % (wavetable.waveLen * wavetable.quality);
+        size_t index1 = (index0 + 1) % (wavetable->waveLen * wavetable->quality);
         // Get position indexes
         float posF = pos - std::trunc(pos);
         size_t pos0 = std::trunc(pos);
@@ -47,12 +40,12 @@ struct WaveTableOscillator
         // Get octave index
         // float octaveF = octave - std::trunc(octave);
         size_t octave0 = std::trunc(octave);
-        octave0 = std::min(octave0, wavetable.octaves - 1);
+        octave0 = std::min(octave0, wavetable->octaves - 1);
         // size_t octave1 = octave0 + 1;
 
         // Linearly interpolate wave index
-        float out = rack::math::crossfade(wavetable.interpolatedAt(octave0, pos0, index0),
-                                          wavetable.interpolatedAt(octave0, pos0, index1), indexF);
+        float out = rack::math::crossfade(wavetable->interpolatedAt(octave0, pos0, index0),
+                                          wavetable->interpolatedAt(octave0, pos0, index1), indexF);
         // Interpolate octave
         // if (octaveF > 0.f && octave1 < wavetable.octaves) {
         // 	float out1 = crossfade(wavetable.interpolatedAt(octave1, pos0, index0),
@@ -63,8 +56,8 @@ struct WaveTableOscillator
         if (posF > 0.f)
         {
             float out1 =
-                rack::math::crossfade(wavetable.interpolatedAt(octave0, pos1, index0),
-                                      wavetable.interpolatedAt(octave0, pos1, index1), indexF);
+                rack::math::crossfade(wavetable->interpolatedAt(octave0, pos1, index0),
+                                      wavetable->interpolatedAt(octave0, pos1, index1), indexF);
             // Interpolate octave
             // if (octaveF > 0.f && octave1 < wavetable.octaves) {
             // 	float out2 = crossfade(wavetable.interpolatedAt(octave1, pos1, index0),
@@ -97,13 +90,13 @@ struct WaveTableOscillator
         // Wrap phase
         phase -= std::floor(phase);
         phase_ = phase;
-        float index = phase * wavetable.waveLen * wavetable.quality;
+        float index = phase * wavetable->waveLen * wavetable->quality;
         float octave = std::log2(invsr / 2 / freq);
         // Get wavetable position, scaled from 0 to (waveCount - 1)
         float pos = waveposlag.getValue();
         waveposlag.process();
         // pos = simd::clamp(pos);
-        int waveCount = wavetable.getWaveCount();
+        int waveCount = wavetable->getWaveCount();
         pos *= (waveCount - 1);
 
         // if (c == 0)
@@ -220,6 +213,7 @@ struct ImageSynth
     static constexpr size_t blocksize = 128;
     struct Oscillator
     {
+        WaveTableOscillator wtosc;
         sst::basic_blocks::dsp::EBTriToSaw<> ebosc;
         double samplerate = 0.0;
         float outgain = 0.0f;
@@ -236,13 +230,16 @@ struct ImageSynth
             ebosc.setInitialPhase(initphase);
             ebosc.setFrequency(frequency_hz);
             ebosc.setWidth(std::clamp(oscmorph, -1.0, 1.0));
+            wtosc.setFrequency(frequency_hz);
+            wtosc.setSampleRate(samplerate);
             outgain = ogain;
             gainfilter.setRiseFall(sr, risetime, falltime);
         }
-        void process_block_to_owned_buffer(float gain, float oscmorph)
+        template <int OSCTYPE> void process_block_to_owned_buffer(float gain, float oscmorph)
         {
-            process_block(output_buffer, gain, oscmorph);
+            process_block<OSCTYPE>(output_buffer, gain, oscmorph);
         }
+        template <int OSCTYPE>
         void process_block(float *__restrict buffer, float gain, float oscmorph)
         {
             rendered_silence = false;
@@ -250,12 +247,17 @@ struct ImageSynth
             float invsr = 1.0 / samplerate;
             int silence_counter = 0;
             ebosc.setWidth(oscmorph);
+            wtosc.waveposlag.setTarget(oscmorph);
             for (int i = 0; i < blocksize; ++i)
             {
                 float smoothedgain = gainfilter.step(invsr, gain);
                 if (smoothedgain >= cut_th)
                 {
-                    float s = ebosc.step() * smoothedgain;
+                    float s = 0.0f;
+                    if constexpr (OSCTYPE == 0)
+                        s = ebosc.step() * smoothedgain;
+                    else
+                        s = wtosc.step() * smoothedgain;
                     buffer[i] = s;
                 }
                 else
@@ -272,6 +274,7 @@ struct ImageSynth
     };
     static constexpr size_t num_oscillators = 1024;
     std::array<Oscillator, num_oscillators> oscillators;
+    Wavetable wt;
     int num_active_oscillators = 0;
     std::array<int, num_oscillators> oscillator_indices;
     juce::Image volume_image;
@@ -390,6 +393,12 @@ struct ImageSynth
             y_to_volume_map.addPoint({0.0, 0.0});
             y_to_volume_map.addPoint({1.0, 0.0});
         }
+
+        wt.setQuality(8);
+        wt.reset();
+        wt.load(R"(C:\ProgramData\Surge XT\wavetables\Basic\Sine Octaves HQ.wav)");
+        std::cout << "wavetable has " << wt.getWaveCount() << " waves\n";
+
         ambisonics_order = a_ambisonics_order;
         num_out_chans = ambisonicOrderNumChannels(ambisonics_order);
         std::iota(oscillator_indices.begin(), oscillator_indices.end(), 0);
@@ -410,6 +419,7 @@ struct ImageSynth
             double gaindb = std::clamp(y_to_volume_map.getValueAtPosition(oscnorm), -96.0, 0.0);
             // std::cout << gaindb << " ";
             double gain = juce::Decibels::decibelsToGain(gaindb) * (1.0 / 2);
+            oscillators[i].wtosc.wavetable = &wt;
             oscillators[i].reset(samplerate, hz, gain, phasedist(rng) * phase_randomization,
                                  risetime, falltime, oscmorph);
         }
@@ -426,8 +436,8 @@ struct ImageSynth
             float gain = volume_image.getPixelAt(imgcolumn, j).getBrightness();
             gain = gain * gain;
             float oscmorph = oscwave_image.getPixelAt(imgcolumn, j).getBrightness();
-            oscmorph = 0.5 - oscmorph * 0.5;
-            oscillators[j].process_block_to_owned_buffer(gain, oscmorph);
+            oscmorph = oscmorph;
+            oscillators[j].process_block_to_owned_buffer<1>(gain, oscmorph);
             if (!oscillators[j].rendered_silence)
             {
                 float azimuth = azimuth_image.getPixelAt(imgcolumn, j).getBrightness();
@@ -436,7 +446,7 @@ struct ImageSynth
                 azimuth = degreesToRadians(azimuth);
                 float elevation = elevation_image.getPixelAt(imgcolumn, j).getBrightness();
                 elevation = juce::jmap<float>(elevation, 0.0f, 1.0f, -180.0f, 180.0f);
-                elevation = wrap_value_no_loop(-180.0f, elevation + 90.0f, 180.0f);
+                elevation = wrap_value_no_loop(-180.0f, elevation + 180.0f, 180.0f);
                 elevation = degreesToRadians(elevation);
                 float x, y, z;
                 sphericalToCartesian(azimuth, elevation, x, y, z);
@@ -635,7 +645,8 @@ inline void test_vcv_wavetable()
     choc::audio::WAVAudioFileFormat<true> wavformat;
     auto writer = wavformat.createWriter(
         R"(C:\develop\nephos\build\SpectralTesting_artefacts\Release\wt_test01.wav)", props);
-    unsigned int outlen = sr * 10.0;
+    float outlenseconds = 30.0;
+    unsigned int outlen = sr * outlenseconds;
     choc::buffer::ChannelArrayBuffer<float> buf(1, outlen);
     buf.clear();
     xenakios::Envelope wave_env;
@@ -643,9 +654,12 @@ inline void test_vcv_wavetable()
     wave_env.addPoint({4.0, 1.0});
     wave_env.addPoint({6.0, 1.0});
     wave_env.addPoint({10.0, 0.0});
+    wave_env.addPoint({30.0, 1.0});
     xenakios::Envelope pitch_env;
     pitch_env.addPoint({0.0, 0.0});
-    pitch_env.addPoint({5.0, -36.0});
+    pitch_env.addPoint({20.0, -36.0});
+    pitch_env.addPoint({22.0, 0.0});
+    auto start = std::chrono::high_resolution_clock::now();
     for (int i = 0; i < outlen; ++i)
     {
         if (i % 64 == 0)
@@ -657,13 +671,18 @@ inline void test_vcv_wavetable()
         }
         buf.getSample(0, i) = osc.step() * 0.5;
     }
+    auto end = std::chrono::high_resolution_clock::now();
+    auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
+    double rtratio = outlenseconds / (duration.count() / 1000000.0);
+    std::cout << "render took " << duration.count() / 1000000.0 << " seconds, " << rtratio
+              << "x realtime\n";
     writer->appendFrames(buf.getView());
 }
 
 int main(int argc, char **argv)
 {
-    test_vcv_wavetable();
-    return 0;
+    // test_vcv_wavetable();
+    // return 0;
     if (argc >= 2)
     {
         render_image_synth_json_settings(argv[1]);
