@@ -54,6 +54,7 @@ template <size_t BLOCKSIZE> struct ASREnvelope
         {
             for (int i = 0; i < BLOCKSIZE; ++i)
                 outputblock[i] = 0.0f;
+            return;
         }
         sus_gainlag.setTarget(sustainlevel);
         if (gate >= 0.5f && cur_state == S_IDLE)
@@ -70,7 +71,7 @@ template <size_t BLOCKSIZE> struct ASREnvelope
         if (cur_state == S_RELEASE && gate >= 0.5f)
         {
             cur_state = S_ATTACK;
-            step = (1.0 - cur_value) / (attack * sr);
+            step = (1.0f - cur_value) / (attack * sr);
         }
         if (cur_state == S_ATTACK && gate < 0.5f)
         {
@@ -96,11 +97,13 @@ template <size_t BLOCKSIZE> struct ASREnvelope
                 cur_value = 0.0f;
                 sus_gainlag.snapTo(0.0);
             }
+            /*
             if (cur_state == S_SUSTAIN)
             {
                 step = 0.0f;
                 cur_value = 1.0f;
             }
+            */
         }
     }
 };
