@@ -232,8 +232,11 @@ struct ImageSynth
             ebosc.setInitialPhase(initphase);
             ebosc.setFrequency(frequency_hz);
             ebosc.setWidth(std::clamp(oscmorph, -1.0, 1.0));
+            
             wtosc.setFrequency(frequency_hz);
             wtosc.setSampleRate(samplerate);
+            wtosc.phase_ = initphase;
+
             outgain = ogain;
             gainfilter.setRiseFall(sr, risetime, falltime);
         }

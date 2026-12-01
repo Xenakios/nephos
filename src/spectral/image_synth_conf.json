@@ -1,5 +1,5 @@
 {
-    "output_duration": 10.0,
+    "output_duration": 20.0,
     "samplerate": 44100,
     "ambisonics_order": 3,
     "azimuth_offset_degrees": 180.0,
@@ -13,10 +13,10 @@
     "min_pitch_semitones": -36.0,
     "max_pitch_semitones": 60.0,
     "scl_tuning": "C:\\Users\\teemu\\Documents\\nephos_data\\scala_scales\\Scales\\penta_opt.scl",
-    "tuning_amount": 0.8,
+    "tuning_amount": 0.0,
     "envelope_attack": 0.005,
     "envelope_release": 0.05,
-    "phase_randomization": 0.0,
+    "phase_randomization": 0.5,
     "oscillator_morph": 0.5,
     "y_to_pitch_mapping": [
         {
