@@ -218,6 +218,8 @@ struct ImageSynth
         double samplerate = 0.0;
         float outgain = 0.0f;
         bool active = false;
+        float prior_azimuth_radians = 1000.0f;
+        float prior_elevation_radians = 1000.0f;
         alignas(16) float ambicoeffs[64] = {0.0f};
         alignas(32) float output_buffer[blocksize * 65] = {0.0f};
         bool rendered_silence = false;
@@ -431,6 +433,8 @@ struct ImageSynth
         }
         std::cout << "\n";
     }
+    int nonsilentvoiceblocks = 0;
+    int changedspatialcoordinates = 0;
     void process_block(float **__restrict buffer)
     {
         alignas(32) float sumbuf[blocksize][64] = {0.0};
@@ -446,6 +450,7 @@ struct ImageSynth
             oscillators[j].process_block_to_owned_buffer<1>(gain, oscmorph);
             if (!oscillators[j].rendered_silence)
             {
+                ++nonsilentvoiceblocks;
                 float azimuth = azimuth_image.getPixelAt(imgcolumn, j).getBrightness();
                 azimuth = juce::jmap<float>(azimuth, 0.0f, 1.0f, -180.0f, 180.0f);
                 azimuth = wrap_value_no_loop(-180.0f, azimuth + azimuth_offset, 180.0f);
@@ -454,37 +459,58 @@ struct ImageSynth
                 elevation = juce::jmap<float>(elevation, 0.0f, 1.0f, -180.0f, 180.0f);
                 elevation = wrap_value_no_loop(-180.0f, elevation + 180.0f, 180.0f);
                 elevation = degreesToRadians(elevation);
-                float x, y, z;
-                sphericalToCartesian(azimuth, elevation, x, y, z);
-                alignas(32) float updatedcoeffs[64];
-                if (ambisonics_order == 1)
-                    SHEval1(x, y, z, updatedcoeffs);
-                if (ambisonics_order == 2)
-                    SHEval2(x, y, z, updatedcoeffs);
-                if (ambisonics_order == 3)
-                    SHEval3(x, y, z, updatedcoeffs);
-                if (ambisonics_order == 4)
-                    SHEval4(x, y, z, updatedcoeffs);
-                if (ambisonics_order == 5)
-                    SHEval5(x, y, z, updatedcoeffs);
-                for (int ch = 0; ch < 64; ++ch)
-                    updatedcoeffs[ch] *= n3d2sn3d[ch];
-                float *__restrict acoefs = oscillators[j].ambicoeffs;
-                float *__restrict vobuf = oscillators[j].output_buffer;
-                float vgain = oscillators[j].outgain;
-                for (int ch = 0; ch < num_out_chans; ++ch)
+                if (oscillators[j].prior_azimuth_radians != azimuth ||
+                    oscillators[j].prior_elevation_radians != elevation)
                 {
-                    float step = (updatedcoeffs[ch] - acoefs[ch]) / blocksize;
-                    float a = acoefs[ch];
-                    for (int i = 0; i < blocksize; ++i)
+                    ++changedspatialcoordinates;
+                    oscillators[j].prior_azimuth_radians = azimuth;
+                    oscillators[j].prior_elevation_radians = elevation;
+                    float x, y, z;
+                    sphericalToCartesian(azimuth, elevation, x, y, z);
+                    alignas(32) float updatedcoeffs[64];
+                    if (ambisonics_order == 1)
+                        SHEval1(x, y, z, updatedcoeffs);
+                    if (ambisonics_order == 2)
+                        SHEval2(x, y, z, updatedcoeffs);
+                    if (ambisonics_order == 3)
+                        SHEval3(x, y, z, updatedcoeffs);
+                    if (ambisonics_order == 4)
+                        SHEval4(x, y, z, updatedcoeffs);
+                    if (ambisonics_order == 5)
+                        SHEval5(x, y, z, updatedcoeffs);
+                    for (int ch = 0; ch < 64; ++ch)
+                        updatedcoeffs[ch] *= n3d2sn3d[ch];
+                    float *__restrict acoefs = oscillators[j].ambicoeffs;
+                    float *__restrict vobuf = oscillators[j].output_buffer;
+                    float vgain = oscillators[j].outgain;
+                    for (int ch = 0; ch < num_out_chans; ++ch)
                     {
-                        vobuf[(ch + 1) * blocksize + i] = vobuf[i] * a * vgain;
-                        a += step;
+                        float step = (updatedcoeffs[ch] - acoefs[ch]) / blocksize;
+                        float a = acoefs[ch];
+                        for (int i = 0; i < blocksize; ++i)
+                        {
+                            vobuf[(ch + 1) * blocksize + i] = vobuf[i] * a * vgain;
+                            a += step;
+                        }
+                    }
+                    for (int ch = 0; ch < num_out_chans; ++ch)
+                    {
+                        acoefs[ch] = updatedcoeffs[ch];
                     }
                 }
-                for (int ch = 0; ch < num_out_chans; ++ch)
+                else
                 {
-                    acoefs[ch] = updatedcoeffs[ch];
+                    float vgain = oscillators[j].outgain;
+                    float *__restrict acoefs = oscillators[j].ambicoeffs;
+                    float *__restrict vobuf = oscillators[j].output_buffer;
+                    for (int ch = 0; ch < num_out_chans; ++ch)
+                    {
+                        float a = acoefs[ch];
+                        for (int i = 0; i < blocksize; ++i)
+                        {
+                            vobuf[(ch + 1) * blocksize + i] = vobuf[i] * a * vgain;
+                        }
+                    }
                 }
             }
         });
@@ -622,6 +648,9 @@ inline void render_image_synth(choc::value::ValueView state)
     double rtratio = outlenseconds / (duration.count() / 1000000.0);
     std::cout << "render took " << duration.count() / 1000000.0 << " seconds, " << rtratio
               << "x realtime\n";
+    std::cout << syn->nonsilentvoiceblocks
+              << " non silent voice blocks processed, changed ambisonics coordinates "
+              << syn->changedspatialcoordinates << " times\n";
 }
 
 inline void render_image_synth_json_settings(std::string jsonpath)
