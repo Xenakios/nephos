@@ -13,7 +13,7 @@
     "min_pitch_semitones": -36.0,
     "max_pitch_semitones": 60.0,
     "scl_tuning": "C:\\Users\\teemu\\Documents\\nephos_data\\scala_scales\\Scales\\penta_opt.scl",
-    "tuning_amount": 0.95,
+    "tuning_amount": 0.0,
     "envelope_attack": 0.005,
     "envelope_release": 0.05,
     "phase_randomization": 0.0,

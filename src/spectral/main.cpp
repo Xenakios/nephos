@@ -239,31 +239,37 @@ struct ImageSynth
         {
             process_block<OSCTYPE>(output_buffer, gain, oscmorph);
         }
+        const float cut_th = juce::Decibels::decibelsToGain(-60.0);
         template <int OSCTYPE>
         void process_block(float *__restrict buffer, float gain, float oscmorph)
         {
             rendered_silence = false;
-            const float cut_th = juce::Decibels::decibelsToGain(-72.0);
             float invsr = 1.0 / samplerate;
             int silence_counter = 0;
             ebosc.setWidth(oscmorph);
             wtosc.waveposlag.setTarget(oscmorph);
+            alignas(16) float envbuf[blocksize];
             for (int i = 0; i < blocksize; ++i)
             {
                 float smoothedgain = gainfilter.step(invsr, gain);
-                if (smoothedgain >= cut_th)
+                envbuf[i] = smoothedgain;
+                if (smoothedgain < cut_th)
                 {
+                    ++silence_counter;
+                }
+            }
+            if (silence_counter == 0)
+            {
+                for (int i = 0; i < blocksize; ++i)
+                {
+                    float smoothedgain = envbuf[i];
+
                     float s = 0.0f;
                     if constexpr (OSCTYPE == 0)
                         s = ebosc.step() * smoothedgain;
                     else
                         s = wtosc.step() * smoothedgain;
                     buffer[i] = s;
-                }
-                else
-                {
-                    buffer[i] = 0.0f;
-                    ++silence_counter;
                 }
             }
             if (silence_counter == blocksize)
