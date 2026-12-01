@@ -3,7 +3,7 @@
     "samplerate": 44100,
     "ambisonics_order": 3,
     "azimuth_offset_degrees": 180.0,
-    "output_filename": "arbor_01.wav",
+    "output_filename": "arbor_01b.wav",
     "spectrogram_filenamea": "koe.png",
     "volume_image": "C:\\develop\\nephos\\src\\spectral\\test_images\\arbor_01b.png",
     "azimuth_image": "C:\\develop\\nephos\\src\\spectral\\test_images\\azimuth_test_05.png",

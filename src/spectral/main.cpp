@@ -232,7 +232,7 @@ struct ImageSynth
             ebosc.setInitialPhase(initphase);
             ebosc.setFrequency(frequency_hz);
             ebosc.setWidth(std::clamp(oscmorph, -1.0, 1.0));
-            
+
             wtosc.setFrequency(frequency_hz);
             wtosc.setSampleRate(samplerate);
             wtosc.phase_ = initphase;
@@ -678,6 +678,125 @@ inline void render_image_synth_json_settings(std::string jsonpath)
     }
 }
 
+template <size_t BLOCKSIZE> struct ASREnvelope
+{
+    enum STATE
+    {
+        S_IDLE,
+        S_ATTACK,
+        S_SUSTAIN,
+        S_RELEASE
+    };
+    float outputblock[BLOCKSIZE];
+    STATE cur_state = S_IDLE;
+    float cur_value = 0.0f;
+    float step = 0.0f;
+    float sr = 0.0f;
+    float attack = 0.0f;
+    float release = 0.0f;
+    void reset(float samplerate, float attack_seconds, float release_seconds)
+    {
+        attack = attack_seconds;
+        release = release_seconds;
+        sr = samplerate;
+        for (int i = 0; i < BLOCKSIZE; ++i)
+            outputblock[i] = 0.0f;
+    }
+    void process_block(float gate)
+    {
+        if (gate >= 0.5f && cur_state == S_IDLE)
+        {
+            cur_state = S_ATTACK;
+            step = 1.0f / (attack * sr);
+            cur_value = 0.0f;
+        }
+        if (cur_state == S_SUSTAIN && gate < 0.5f)
+        {
+            cur_state = S_RELEASE;
+            step = -1.0f / (release * sr);
+        }
+        if (cur_state == S_RELEASE && gate >= 0.5f)
+        {
+            cur_state = S_ATTACK;
+            step = (1.0 - cur_value) / (attack * sr);
+        }
+        if (cur_state == S_ATTACK && gate < 0.5f)
+        {
+            cur_state = S_RELEASE;
+            step = -cur_value / (release * sr);
+        }
+        for (int i = 0; i < BLOCKSIZE; ++i)
+        {
+            outputblock[i] = cur_value;
+            cur_value += step;
+            if (cur_state == S_ATTACK && cur_value >= 1.0f)
+            {
+                cur_state = S_SUSTAIN;
+                cur_value = 1.0f;
+                step = 0.0f;
+            }
+            if (cur_state == S_RELEASE && cur_value <= 0.0f)
+            {
+                cur_state = S_IDLE;
+                step = 0.0f;
+                cur_value = 0.0f;
+            }
+            if (cur_state == S_SUSTAIN)
+            {
+                step = 0.0f;
+                cur_value = 1.0f;
+            }
+        }
+    }
+};
+
+inline void test_ASR_envelop()
+{
+    float sr = 44100.0f;
+    choc::audio::AudioFileProperties props;
+    props.bitDepth = choc::audio::BitDepth::float32;
+    props.numChannels = 1;
+    props.sampleRate = sr;
+    choc::audio::WAVAudioFileFormat<true> wavformat;
+    auto writer = wavformat.createWriter(
+        R"(C:\develop\nephos\build\SpectralTesting_artefacts\Release\asr_test01.wav)", props);
+    float outlenseconds = 3.0;
+    unsigned int outlen = sr * outlenseconds;
+    const size_t blocksize = 64;
+    choc::buffer::ChannelArrayBuffer<float> buf(1, blocksize);
+    buf.clear();
+    ASREnvelope<blocksize> env;
+    env.reset(sr, 0.2, 0.5);
+    int i = 0;
+    sst::basic_blocks::dsp::EBApproxSin<> sino;
+    sino.setSampleRate(sr);
+    sino.setFrequency(1000.0);
+    xenakios::Envelope gate_env;
+    gate_env.addPoint({0.0, 0.0});
+    gate_env.addPoint({0.5, 0.0});
+    gate_env.addPoint({0.501, 1.0});
+    gate_env.addPoint({1.0, 1.0});
+    gate_env.addPoint({1.001, 0.0});
+    gate_env.addPoint({1.4, 0.0});
+    gate_env.addPoint({1.401, 1.0});
+    gate_env.addPoint({2.000, 1.0});
+    gate_env.addPoint({2.001, 0.0});
+    gate_env.addPoint({2.500, 0.0});
+    gate_env.addPoint({2.501, 1.0});
+    gate_env.addPoint({2.600, 1.0});
+    gate_env.addPoint({2.601, 0.0});
+    while (i < outlen)
+    {
+        double tpos = i / sr;
+        float gate = gate_env.getValueAtPosition(tpos);
+        env.process_block(gate);
+        for (int i = 0; i < blocksize; ++i)
+            buf.getSample(0, i) = sino.step() * env.outputblock[i];
+        writer->appendFrames(buf.getView());
+        i += blocksize;
+    }
+}
+
 inline void test_vcv_wavetable()
 {
     WaveTableOscillator osc;
@@ -727,8 +846,9 @@ inline void test_vcv_wavetable()
 
 int main(int argc, char **argv)
 {
+    test_ASR_envelop();
     // test_vcv_wavetable();
-    // return 0;
+    return 0;
     if (argc >= 2)
     {
         render_image_synth_json_settings(argv[1]);
