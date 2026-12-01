@@ -21,6 +21,90 @@
 #include "vcv_wavetable/minblep.hpp"
 #include "vcv_wavetable/Wavetable.hpp"
 
+template <size_t BLOCKSIZE> struct ASREnvelope
+{
+    enum STATE
+    {
+        S_IDLE,
+        S_ATTACK,
+        S_SUSTAIN,
+        S_RELEASE
+    };
+    alignas(16) float outputblock[BLOCKSIZE];
+    STATE cur_state = S_IDLE;
+    float cur_value = 0.0f;
+    float step = 0.0f;
+    float sr = 0.0f;
+    float attack = 0.0f;
+    float release = 0.0f;
+    sst::basic_blocks::dsp::OnePoleLag<float, true> sus_gainlag;
+    void reset(float samplerate, float attack_seconds, float release_seconds)
+    {
+        sus_gainlag.setRateInMilliseconds(5.0, samplerate, 1.0);
+        sus_gainlag.snapTo(1.0f);
+        attack = attack_seconds;
+        release = release_seconds;
+        sr = samplerate;
+        for (int i = 0; i < BLOCKSIZE; ++i)
+            outputblock[i] = 0.0f;
+    }
+    void process_block(float gate, float sustainlevel)
+    {
+        if (cur_state == S_IDLE && gate < 0.5f)
+        {
+            for (int i = 0; i < BLOCKSIZE; ++i)
+                outputblock[i] = 0.0f;
+        }
+        sus_gainlag.setTarget(sustainlevel);
+        if (gate >= 0.5f && cur_state == S_IDLE)
+        {
+            cur_state = S_ATTACK;
+            step = 1.0f / (attack * sr);
+            cur_value = 0.0f;
+        }
+        if (cur_state == S_SUSTAIN && gate < 0.5f)
+        {
+            cur_state = S_RELEASE;
+            step = -1.0f / (release * sr);
+        }
+        if (cur_state == S_RELEASE && gate >= 0.5f)
+        {
+            cur_state = S_ATTACK;
+            step = (1.0 - cur_value) / (attack * sr);
+        }
+        if (cur_state == S_ATTACK && gate < 0.5f)
+        {
+            cur_state = S_RELEASE;
+            step = -cur_value / (release * sr);
+        }
+        for (int i = 0; i < BLOCKSIZE; ++i)
+        {
+            outputblock[i] = cur_value * sus_gainlag.getValue();
+            if (cur_state == S_SUSTAIN || cur_state == S_ATTACK)
+                sus_gainlag.process();
+            cur_value += step;
+            if (cur_state == S_ATTACK && cur_value >= 1.0f)
+            {
+                cur_state = S_SUSTAIN;
+                cur_value = 1.0f;
+                step = 0.0f;
+            }
+            if (cur_state == S_RELEASE && cur_value <= 0.0f)
+            {
+                cur_state = S_IDLE;
+                step = 0.0f;
+                cur_value = 0.0f;
+                sus_gainlag.snapTo(0.0);
+            }
+            if (cur_state == S_SUSTAIN)
+            {
+                step = 0.0f;
+                cur_value = 1.0f;
+            }
+        }
+    }
+};
+
 struct WaveTableOscillator
 {
     Wavetable *wavetable = nullptr;
@@ -223,7 +307,9 @@ struct ImageSynth
         alignas(16) float ambicoeffs[64] = {0.0f};
         alignas(32) float output_buffer[blocksize * 65] = {0.0f};
         bool rendered_silence = false;
-        SplitOnePoleFilter<float> gainfilter;
+        // SplitOnePoleFilter<float> gainfilter;
+        ASREnvelope<blocksize> asr_env;
+
         void reset(double sr, double frequency_hz, double ogain, double initphase, double risetime,
                    double falltime, double oscmorph)
         {
@@ -238,48 +324,53 @@ struct ImageSynth
             wtosc.phase_ = initphase;
 
             outgain = ogain;
-            gainfilter.setRiseFall(sr, risetime, falltime);
+            // gainfilter.setRiseFall(sr, risetime, falltime);
+            asr_env.reset(sr, risetime, falltime);
         }
         template <int OSCTYPE> void process_block_to_owned_buffer(float gain, float oscmorph)
         {
             process_block<OSCTYPE>(output_buffer, gain, oscmorph);
         }
-        const float cut_th = juce::Decibels::decibelsToGain(-60.0);
+        const float cut_th = juce::Decibels::decibelsToGain(-72.0);
         template <int OSCTYPE>
         void process_block(float *__restrict buffer, float gain, float oscmorph)
         {
-            rendered_silence = false;
+            rendered_silence = true;
             float invsr = 1.0 / samplerate;
             int silence_counter = 0;
-            ebosc.setWidth(oscmorph);
+            // ebosc.setWidth(oscmorph);
             wtosc.waveposlag.setTarget(oscmorph);
-            alignas(16) float envbuf[blocksize];
-            for (int i = 0; i < blocksize; ++i)
+
+            float gate = gain > 0.0f;
+            //if (gate >= 0.5f && asr_env.cur_state == ASREnvelope<blocksize>::S_IDLE)
+                asr_env.process_block(gate, gain);
+            /*
+                for (int i = 0; i < blocksize; ++i)
             {
-                float smoothedgain = gainfilter.step(invsr, gain);
-                envbuf[i] = smoothedgain;
+                float smoothedgain = asr_env.outputblock[i];
                 if (smoothedgain < cut_th)
                 {
                     ++silence_counter;
                 }
             }
-            if (silence_counter == 0)
+                */
+            if (asr_env.cur_state != ASREnvelope<blocksize>::S_IDLE)
             {
+                rendered_silence = false;
                 for (int i = 0; i < blocksize; ++i)
                 {
-                    float smoothedgain = envbuf[i];
-
+                    float envgain = asr_env.outputblock[i];
                     float s = 0.0f;
                     if constexpr (OSCTYPE == 0)
-                        s = ebosc.step() * smoothedgain;
+                        s = ebosc.step() * envgain;
                     else
-                        s = wtosc.step() * smoothedgain;
+                        s = wtosc.step() * envgain;
                     buffer[i] = s;
                 }
             }
             if (silence_counter == blocksize)
             {
-                rendered_silence = true;
+                // rendered_silence = true;
             }
         }
     };
@@ -392,6 +483,7 @@ struct ImageSynth
                  Tunings::Tuning &tuning, double tuning_amount, double risetime, double falltime,
                  double oscmorph)
     {
+        std::cout << risetime << " " << falltime << "\n";
         if (num_active_oscillators == 0)
             throw std::runtime_error("prepare called before source image set");
         if (y_to_pitch_map.getNumPoints() == 0)
@@ -678,78 +770,6 @@ inline void render_image_synth_json_settings(std::string jsonpath)
     }
 }
 
-template <size_t BLOCKSIZE> struct ASREnvelope
-{
-    enum STATE
-    {
-        S_IDLE,
-        S_ATTACK,
-        S_SUSTAIN,
-        S_RELEASE
-    };
-    float outputblock[BLOCKSIZE];
-    STATE cur_state = S_IDLE;
-    float cur_value = 0.0f;
-    float step = 0.0f;
-    float sr = 0.0f;
-    float attack = 0.0f;
-    float release = 0.0f;
-    void reset(float samplerate, float attack_seconds, float release_seconds)
-    {
-        attack = attack_seconds;
-        release = release_seconds;
-        sr = samplerate;
-        for (int i = 0; i < BLOCKSIZE; ++i)
-            outputblock[i] = 0.0f;
-    }
-    void process_block(float gate)
-    {
-        if (gate >= 0.5f && cur_state == S_IDLE)
-        {
-            cur_state = S_ATTACK;
-            step = 1.0f / (attack * sr);
-            cur_value = 0.0f;
-        }
-        if (cur_state == S_SUSTAIN && gate < 0.5f)
-        {
-            cur_state = S_RELEASE;
-            step = -1.0f / (release * sr);
-        }
-        if (cur_state == S_RELEASE && gate >= 0.5f)
-        {
-            cur_state = S_ATTACK;
-            step = (1.0 - cur_value) / (attack * sr);
-        }
-        if (cur_state == S_ATTACK && gate < 0.5f)
-        {
-            cur_state = S_RELEASE;
-            step = -cur_value / (release * sr);
-        }
-        for (int i = 0; i < BLOCKSIZE; ++i)
-        {
-            outputblock[i] = cur_value;
-            cur_value += step;
-            if (cur_state == S_ATTACK && cur_value >= 1.0f)
-            {
-                cur_state = S_SUSTAIN;
-                cur_value = 1.0f;
-                step = 0.0f;
-            }
-            if (cur_state == S_RELEASE && cur_value <= 0.0f)
-            {
-                cur_state = S_IDLE;
-                step = 0.0f;
-                cur_value = 0.0f;
-            }
-            if (cur_state == S_SUSTAIN)
-            {
-                step = 0.0f;
-                cur_value = 1.0f;
-            }
-        }
-    }
-};
-
 inline void test_ASR_envelop()
 {
     float sr = 44100.0f;
@@ -789,7 +809,7 @@ inline void test_ASR_envelop()
     {
         double tpos = i / sr;
         float gate = gate_env.getValueAtPosition(tpos);
-        env.process_block(gate);
+        env.process_block(gate, 1.0);
         for (int i = 0; i < blocksize; ++i)
             buf.getSample(0, i) = sino.step() * env.outputblock[i];
         writer->appendFrames(buf.getView());
@@ -846,9 +866,9 @@ inline void test_vcv_wavetable()
 
 int main(int argc, char **argv)
 {
-    test_ASR_envelop();
+    // test_ASR_envelop();
     // test_vcv_wavetable();
-    return 0;
+    // return 0;
     if (argc >= 2)
     {
         render_image_synth_json_settings(argv[1]);
