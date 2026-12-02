@@ -430,9 +430,9 @@ struct ImageSynth
               temp.getHeight() >= volume_image.getHeight()))
         {
             temp = temp.rescaled(volume_image.getWidth(), volume_image.getHeight());
-            std::cout << fmt::format("rescaled oscillator parameter image size from {}x{} to {}x{}",
-                                     temp.getWidth(), temp.getHeight(), volume_image.getWidth(),
-                                     volume_image.getHeight());
+            std::cout << fmt::format(
+                "rescaled oscillator parameter image size from {}x{} to {}x{}\n", temp.getWidth(),
+                temp.getHeight(), volume_image.getWidth(), volume_image.getHeight());
         }
         if (whichtarget == IT_AZIMUTH)
         {
@@ -505,6 +505,7 @@ struct ImageSynth
                  Tunings::Tuning &tuning, double tuning_amount, double risetime, double falltime,
                  double oscmorph)
     {
+        maxoscillators_used = 0;
         // std::cout << risetime << " " << falltime << "\n";
         if (num_active_oscillators == 0)
             throw std::runtime_error("prepare called before source image set");
@@ -566,6 +567,7 @@ struct ImageSynth
     }
     int nonsilentvoiceblocks = 0;
     int changedspatialcoordinates = 0;
+    int maxoscillators_used = 0;
     void process_block(float **__restrict buffer)
     {
         alignas(32) float sumbuf[blocksize][64] = {0.0};
@@ -573,6 +575,7 @@ struct ImageSynth
         int imgcolumn = (double)volume_image.getWidth() / outdursamples * phase;
         imgcolumn = std::clamp(imgcolumn, 0, volume_image.getWidth() - 1);
         phase += blocksize;
+        int oscsused = 0;
         std::for_each(
             oscillator_indices.begin(), oscillator_indices.begin() + num_active_oscillators,
             [&](std::size_t j) {
@@ -583,6 +586,7 @@ struct ImageSynth
                 oscillators[j].process_block_to_owned_buffer<1>(gain, oscmorph);
                 if (!oscillators[j].rendered_silence)
                 {
+                    ++oscsused;
                     ++nonsilentvoiceblocks;
                     float azimuth = azimuth_image.getPixelAt(imgcolumn, j).getBrightness();
                     azimuth = juce::jmap<float>(azimuth, 0.0f, 1.0f, -180.0f, 180.0f);
@@ -663,6 +667,7 @@ struct ImageSynth
                     }
             }
         }
+        maxoscillators_used = std::max(maxoscillators_used, oscsused);
     }
     ImageSynth() {}
 };
@@ -737,8 +742,7 @@ inline void render_image_synth(choc::value::ValueView state)
     syn->center_frequency = std::clamp(
         state["center_frequency"].getWithDefault(ImageSynth::default_middlec_hz), 100.0, 600.0);
     setup_pitch_range(*syn, state);
-    std::cout << "effective pitch range in semitones is " << syn->min_pitch_semitones << ".."
-              << syn->max_pitch_semitones << "\n";
+
     syn->phase_randomization =
         std::clamp(state["phase_randomization"].getWithDefault(1.0), 0.0, 1.0);
     syn->azimuth_offset = azi_offset;
@@ -768,6 +772,8 @@ inline void render_image_synth(choc::value::ValueView state)
             auto scale = Tunings::readSCLFile(sclfile);
             tuning = Tunings::Tuning(scale);
         }
+        std::cout << std::format("effective pitch range in semitones is {} .. {}\n",
+                                 syn->min_pitch_semitones, syn->max_pitch_semitones);
     }
     else
     {
@@ -827,11 +833,12 @@ inline void render_image_synth(choc::value::ValueView state)
     auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
     std::cout << "\n";
     double rtratio = outlenseconds / (duration.count() / 1000000.0);
-    std::cout << "render took " << duration.count() / 1000000.0 << " seconds, " << rtratio
-              << "x realtime\n";
-    std::cout << syn->nonsilentvoiceblocks
-              << " non silent voice blocks processed, changed ambisonics coordinates "
-              << syn->changedspatialcoordinates << " times\n";
+    std::cout << fmt::format("render took {:.2f} seconds, {:.2f}x realtime\n",
+                             duration.count() / 1000000.0, rtratio);
+    std::cout << fmt::format(
+        "{} non-silent voice blocks processed, changed ambisonics coordinates {} times\n",
+        syn->nonsilentvoiceblocks, syn->changedspatialcoordinates);
+    std::cout << fmt::format("maximum active oscillator count {}\n", syn->maxoscillators_used);
 }
 
 inline void render_image_synth_json_settings(std::string jsonpath)
