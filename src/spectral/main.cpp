@@ -481,6 +481,7 @@ struct ImageSynth
     }
     static constexpr double default_middlec_hz = 261.6255653005986;
     double center_frequency = default_middlec_hz;
+    std::optional<double> harmseries_base_frequency;
     double min_pitch_semitones = -36.0;
     double max_pitch_semitones = 60.0f;
     double phase_randomization = 1.0;
@@ -493,7 +494,7 @@ struct ImageSynth
                  Tunings::Tuning &tuning, double tuning_amount, double risetime, double falltime,
                  double oscmorph)
     {
-        std::cout << risetime << " " << falltime << "\n";
+        // std::cout << risetime << " " << falltime << "\n";
         if (num_active_oscillators == 0)
             throw std::runtime_error("prepare called before source image set");
         if (y_to_pitch_map.getNumPoints() == 0)
@@ -522,20 +523,35 @@ struct ImageSynth
         std::uniform_real_distribution<float> azimuthdist{-180.0f, 180.0f};
         for (int i = 0; i < num_active_oscillators; ++i)
         {
-            double oscnorm = juce::jmap<double>(i, 0, num_active_oscillators - 1, 1.0, 0.0);
-            oscnorm = y_to_pitch_map.getValueAtPosition(oscnorm);
-            oscnorm = std::clamp(oscnorm, 0.0, 1.0);
-            double pitch =
-                juce::jmap<double>(oscnorm, 0.0, 1.0, min_pitch_semitones, max_pitch_semitones);
-            double qpitch = quantize_pitch_binary(tuning, pitch + 60.0, 1.0, 0) - 60.0;
-            pitch = (1.0 - tuning_amount) * pitch + tuning_amount * qpitch;
-            double hz = center_frequency * std::pow(2.0, 1.0 / 12 * pitch);
-            double gaindb = std::clamp(y_to_volume_map.getValueAtPosition(oscnorm), -96.0, 0.0);
+            double hz = 440.0;
+            double gaindb = 0.0;
+            if (!harmseries_base_frequency)
+            {
+                double oscnorm = juce::jmap<double>(i, 0, num_active_oscillators - 1, 1.0, 0.0);
+                oscnorm = y_to_pitch_map.getValueAtPosition(oscnorm);
+                oscnorm = std::clamp(oscnorm, 0.0, 1.0);
+                double pitch =
+                    juce::jmap<double>(oscnorm, 0.0, 1.0, min_pitch_semitones, max_pitch_semitones);
+                double qpitch = quantize_pitch_binary(tuning, pitch + 60.0, 1.0, 0) - 60.0;
+                pitch = (1.0 - tuning_amount) * pitch + tuning_amount * qpitch;
+                hz = center_frequency * std::pow(2.0, 1.0 / 12 * pitch);
+                gaindb = std::clamp(y_to_volume_map.getValueAtPosition(oscnorm), -96.0, 0.0);
+            }
+            else
+            {
+                hz = *harmseries_base_frequency +
+                     *harmseries_base_frequency * ((num_active_oscillators - 1) - i);
+                gaindb = juce::jmap<float>(i, 0, num_active_oscillators - 1, -48.0, 0.0);
+                gaindb = std::clamp(gaindb, -96.0, 0.0);
+                // std::cout << hz << " ";
+            }
+
             double gain = juce::Decibels::decibelsToGain(gaindb) * (1.0 / 2);
             oscillators[i].wtosc.wavetable = &wt;
             oscillators[i].reset(samplerate, hz, gain, phasedist(rng) * phase_randomization,
                                  risetime, falltime, oscmorph);
         }
+        // std::cout << "\n";
     }
     int nonsilentvoiceblocks = 0;
     int changedspatialcoordinates = 0;
@@ -710,7 +726,8 @@ inline void render_image_synth(choc::value::ValueView state)
     syn->center_frequency = std::clamp(
         state["center_frequency"].getWithDefault(ImageSynth::default_middlec_hz), 100.0, 600.0);
     setup_pitch_range(*syn, state);
-
+    std::cout << "effective pitch range in semitones is " << syn->min_pitch_semitones << ".."
+              << syn->max_pitch_semitones << "\n";
     syn->phase_randomization =
         std::clamp(state["phase_randomization"].getWithDefault(1.0), 0.0, 1.0);
     syn->azimuth_offset = azi_offset;
@@ -730,13 +747,25 @@ inline void render_image_synth(choc::value::ValueView state)
     risetime = std::clamp(risetime, 0.001, 1.0);
     falltime = std::clamp(falltime, 0.001, 1.0);
     int outlensamples = outlenseconds * sr;
-    std::string sclfile = state["scl_tuning"].getWithDefault("");
-    Tunings::Tuning tuning = Tunings::evenTemperament12NoteScale();
-    if (!sclfile.empty())
+    Tunings::Tuning tuning;
+    if (!state.hasObjectMember("harmonic_series_base_frequency"))
     {
-        auto scale = Tunings::readSCLFile(sclfile);
-        tuning = Tunings::Tuning(scale);
+        std::string sclfile = state["scl_tuning"].getWithDefault("");
+        tuning = Tunings::evenTemperament12NoteScale();
+        if (!sclfile.empty())
+        {
+            auto scale = Tunings::readSCLFile(sclfile);
+            tuning = Tunings::Tuning(scale);
+        }
     }
+    else
+    {
+        syn->harmseries_base_frequency =
+            state["harmonic_series_base_frequency"].getWithDefault(16.0);
+        std::cout << "using harmonic series for tuning, with fundamental frequency "
+                  << *syn->harmseries_base_frequency << "\n";
+    }
+
     syn->load_image_from_file(vol_image, ImageSynth::IT_VOLUME);
     syn->load_image_from_file(azi_image, ImageSynth::IT_AZIMUTH);
     syn->load_image_from_file(elev_image, ImageSynth::IT_ELEVATION);
