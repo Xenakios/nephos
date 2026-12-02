@@ -111,7 +111,7 @@ template <size_t BLOCKSIZE> struct ASREnvelope
 struct WaveTableOscillator
 {
     Wavetable *wavetable = nullptr;
-    rack::dsp::MinBlepGenerator<16, 16, float> syncMinBleps;
+    rack::dsp::MinBlepGenerator<16, 16, float> syncMinBlep;
     sst::basic_blocks::dsp::OnePoleLag<float, true> waveposlag;
     WaveTableOscillator() {}
     float getWave(float index, float pos, float octave)
@@ -524,13 +524,11 @@ struct ImageSynth
             pitch = (1.0 - tuning_amount) * pitch + tuning_amount * qpitch;
             double hz = center_frequency * std::pow(2.0, 1.0 / 12 * pitch);
             double gaindb = std::clamp(y_to_volume_map.getValueAtPosition(oscnorm), -96.0, 0.0);
-            // std::cout << gaindb << " ";
             double gain = juce::Decibels::decibelsToGain(gaindb) * (1.0 / 2);
             oscillators[i].wtosc.wavetable = &wt;
             oscillators[i].reset(samplerate, hz, gain, phasedist(rng) * phase_randomization,
                                  risetime, falltime, oscmorph);
         }
-        std::cout << "\n";
     }
     int nonsilentvoiceblocks = 0;
     int changedspatialcoordinates = 0;
