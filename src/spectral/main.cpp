@@ -401,27 +401,38 @@ struct ImageSynth
     void load_image_from_file(juce::String path, int whichtarget)
     {
         if (!volume_image.isValid() && whichtarget != IT_VOLUME)
-            throw std::runtime_error("volume image must be set first");
+            throw std::runtime_error(
+                "volume image must be set first to determine the number of oscillators needed");
         auto temp = juce::ImageFileFormat::loadFrom(path);
-        if (!(temp.isValid()))
+        if (!temp.isValid())
         {
-            std::cout << "could not load image file, substituting with all black image\n";
             if (num_active_oscillators == 0)
-                std::cout << "active oscillators should not be 0\n";
-            temp = juce::Image{juce::Image::ARGB, 1200, num_active_oscillators, true};
+                throw std::runtime_error("number of oscillators is 0, should not have happened");
+            std::cout << "could not load image file : " << path
+                      << " (substituting with all black image)\n";
+
+            temp = juce::Image{juce::Image::ARGB, volume_image.getWidth(), num_active_oscillators,
+                               true};
             juce::Graphics g{temp};
             g.fillAll(juce::Colours::black);
         }
+        if (temp.getWidth() < 128 || temp.getHeight() < 128)
+            throw std::runtime_error(std::format("image {} has an unreasonably small size {}x{}",
+                                                 path.toStdString(), temp.getWidth(),
+                                                 temp.getHeight()));
         if (whichtarget == IT_VOLUME)
         {
             volume_image = temp;
             num_active_oscillators = temp.getHeight();
+            return;
         }
         if (!(temp.getWidth() == volume_image.getWidth() &&
               temp.getHeight() >= volume_image.getHeight()))
         {
-            std::cout << "adjusting oscillator parameter image size\n";
             temp = temp.rescaled(volume_image.getWidth(), volume_image.getHeight());
+            std::cout << fmt::format("rescaled oscillator parameter image size from {}x{} to {}x{}",
+                                     temp.getWidth(), temp.getHeight(), volume_image.getWidth(),
+                                     volume_image.getHeight());
         }
         if (whichtarget == IT_AZIMUTH)
         {
