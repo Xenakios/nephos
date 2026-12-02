@@ -345,8 +345,8 @@ struct ImageSynth
             wtosc.waveposlag.setTarget(oscmorph);
 
             float gate = gain > 0.0f;
-            //if (gate >= 0.5f && asr_env.cur_state == ASREnvelope<blocksize>::S_IDLE)
-                asr_env.process_block(gate, gain);
+            // if (gate >= 0.5f && asr_env.cur_state == ASREnvelope<blocksize>::S_IDLE)
+            asr_env.process_block(gate, gain);
             /*
                 for (int i = 0; i < blocksize; ++i)
             {
@@ -446,6 +446,10 @@ struct ImageSynth
                            true};
         int sh = volume_image.getHeight();
         int nonblackcount = 0;
+        juce::ColourGradient grad;
+        grad.addColour(0.0, juce::Colours::red);
+        grad.addColour(0.5, juce::Colours::yellow);
+        grad.addColour(1.0, juce::Colours::green);
         for (int x = 0; x < volume_image.getWidth(); ++x)
         {
             for (int y = 0; y < sh; ++y)
@@ -454,6 +458,9 @@ struct ImageSynth
                 float bri = pix.getBrightness();
                 if (bri > 0.0f)
                 {
+                    auto azipix = azimuth_image.getPixelAt(x, y);
+                    auto azicolor = grad.getColourAtPosition(azipix.getBrightness());
+                    azicolor = azicolor.withBrightness(bri);
                     ++nonblackcount;
                     double oscnorm = juce::jmap<double>(y, 0, num_active_oscillators - 1, 1.0, 0.0);
                     oscnorm = y_to_pitch_map.getValueAtPosition(oscnorm);
@@ -465,7 +472,7 @@ struct ImageSynth
                     pitch = juce::jmap<float>(pitch, min_pitch_semitones, max_pitch_semitones,
                                               sh - 1, 0);
                     int yb = std::round(pitch);
-                    result.setPixelAt(x, yb, pix);
+                    result.setPixelAt(x, yb, azicolor);
                 }
             }
         }
@@ -646,6 +653,42 @@ inline xenakios::Envelope envelope_from_value(choc::value::ValueView state)
     return result;
 }
 
+inline void setup_pitch_range(ImageSynth &syn, choc::value::ValueView state)
+{
+    constexpr double MIN_PITCH = -48.0;
+    constexpr double MAX_PITCH = 72.0;
+    constexpr double MIN_PITCH_RANGE = 1.0;
+
+    syn.min_pitch_semitones =
+        std::clamp(state["min_pitch_semitones"].getWithDefault(-36.0), MIN_PITCH, MAX_PITCH);
+
+    syn.max_pitch_semitones =
+        std::clamp(state["max_pitch_semitones"].getWithDefault(60.0), MIN_PITCH, MAX_PITCH);
+
+    if (syn.min_pitch_semitones > syn.max_pitch_semitones)
+        std::swap(syn.min_pitch_semitones, syn.max_pitch_semitones);
+
+    if (syn.max_pitch_semitones - syn.min_pitch_semitones < MIN_PITCH_RANGE)
+    {
+        double center = (syn.min_pitch_semitones + syn.max_pitch_semitones) * 0.5;
+
+        syn.min_pitch_semitones = center - MIN_PITCH_RANGE * 0.5;
+        syn.max_pitch_semitones = center + MIN_PITCH_RANGE * 0.5;
+
+        if (syn.min_pitch_semitones < MIN_PITCH)
+        {
+            syn.max_pitch_semitones += MIN_PITCH - syn.min_pitch_semitones;
+            syn.min_pitch_semitones = MIN_PITCH;
+        }
+
+        if (syn.max_pitch_semitones > MAX_PITCH)
+        {
+            syn.min_pitch_semitones -= syn.max_pitch_semitones - MAX_PITCH;
+            syn.max_pitch_semitones = MAX_PITCH;
+        }
+    }
+}
+
 inline void render_image_synth(choc::value::ValueView state)
 {
     double outdur = std::clamp(state["output_duration"].getWithDefault(1.0), 1.0, 120.0);
@@ -666,14 +709,8 @@ inline void render_image_synth(choc::value::ValueView state)
     auto syn = std::make_unique<ImageSynth>();
     syn->center_frequency = std::clamp(
         state["center_frequency"].getWithDefault(ImageSynth::default_middlec_hz), 100.0, 600.0);
-    syn->min_pitch_semitones =
-        std::clamp(state["min_pitch_semitones"].getWithDefault(-36.0), -48.0, 72.0);
-    syn->max_pitch_semitones =
-        std::clamp(state["max_pitch_semitones"].getWithDefault(60.0), -48.0, 72.0);
-    if (syn->min_pitch_semitones > syn->max_pitch_semitones)
-        std::swap(syn->min_pitch_semitones, syn->max_pitch_semitones);
-    if (std::abs(syn->max_pitch_semitones - syn->min_pitch_semitones) < 1.00)
-        syn->max_pitch_semitones += 1.0;
+    setup_pitch_range(*syn, state);
+
     syn->phase_randomization =
         std::clamp(state["phase_randomization"].getWithDefault(1.0), 0.0, 1.0);
     syn->azimuth_offset = azi_offset;
@@ -705,18 +742,18 @@ inline void render_image_synth(choc::value::ValueView state)
     syn->load_image_from_file(elev_image, ImageSynth::IT_ELEVATION);
     syn->load_image_from_file(owave_image, ImageSynth::IT_OSCWAVE);
     syn->prepare(sr, amborder, outlenseconds, tuning, tuning_amount, risetime, falltime, oscmorph);
-    if (state.hasObjectMember("spectrogram_filename"))
+    if (state.hasObjectMember("output_spectrogram_filename"))
     {
-        std::string fn = state["spectrogram_filename"].getWithDefault("");
+        std::string fn = state["output_spectrogram_filename"].getWithDefault("");
         if (fn.empty())
             return;
+        std::cout << "generating preview image " << fn << "\n";
         auto img = syn->generate_quasi_spectrogram(tuning, tuning_amount);
         juce::PNGImageFormat format;
         juce::File outfile(fn);
         outfile.deleteFile();
         auto ostream = outfile.createOutputStream();
         format.writeImageToStream(img, *ostream);
-        return;
     }
     choc::buffer::ChannelArrayBuffer<float> outbuffer{numoutchans, ImageSynth::blocksize};
     choc::audio::AudioFileProperties props;

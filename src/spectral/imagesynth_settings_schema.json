@@ -1,0 +1,148 @@
+
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nephos.dev/schemas/audio-composition.schema.json",
+  "title": "Nephos Audio Composition Configuration",
+  "description": "Configuration for generating an ambisonic audio composition from image-based spectral data.",
+  "type": "object",
+  "additionalProperties": false,
+
+  "properties": {
+    "output_duration": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "Output duration in seconds."
+    },
+    "samplerate": {
+      "type": "integer",
+      "description": "Audio output file sample rate",
+      "enum": [22050, 44100, 48000, 88200, 96000, 192000]
+    },
+    "ambisonics_order": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 7
+    },
+    "azimuth_offset_degrees": {
+      "type": "number"
+    },
+
+    "output_filename": {
+      "type": "string",
+      "minLength": 1
+    },
+    "output_spectrogram_filename": {
+      "type": "string",
+      "minLength": 1
+    },
+    "volume_image": {
+      "type": "string",
+      "minLength": 1
+    },
+    "azimuth_image": {
+      "type": "string",
+      "minLength": 1
+    },
+    "elevation_image": {
+      "type": "string",
+      "minLength": 1
+    },
+    "oscwave_image": {
+      "type": "string",
+      "minLength": 1
+    },
+
+    "center_frequency": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "min_pitch_semitones": {
+      "type": "number"
+    },
+    "max_pitch_semitones": {
+      "type": "number"
+    },
+    "scl_tuning": {
+      "type": "string",
+      "minLength": 1
+    },
+    "tuning_amount": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "envelope_attack": {
+      "type": "number",
+      "minimum": 0.001,
+      "maximum": 1.0
+    },
+    "envelope_release": {
+      "type": "number",
+      "minimum": 0
+    },
+    "phase_randomization": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "oscillator_morph": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+
+    "y_to_pitch_mapping": {
+      "$ref": "#/$defs/mappingCurve"
+    },
+    "y_to_volume_mapping": {
+      "$ref": "#/$defs/mappingCurve"
+    }
+  },
+
+  "required": [
+    "output_duration",
+    "samplerate",
+    "ambisonics_order",
+    "azimuth_offset_degrees",
+    "output_filename",
+    "output_spectrogram_filename",
+    "volume_image",
+    "azimuth_image",
+    "elevation_image",
+    "oscwave_image",
+    "center_frequency",
+    "min_pitch_semitones",
+    "max_pitch_semitones",
+    "scl_tuning",
+    "tuning_amount",
+    "envelope_attack",
+    "envelope_release",
+    "phase_randomization",
+    "oscillator_morph",
+    "y_to_pitch_mapping",
+    "y_to_volume_mapping"
+  ],
+
+  "$defs": {
+    "mappingPoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        }
+      },
+      "required": ["x", "y"]
+    },
+    "mappingCurve": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/mappingPoint"
+      },
+      "minItems": 2
+    }
+  }
+}
