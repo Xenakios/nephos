@@ -253,6 +253,8 @@ struct WaveTableOscillator
         return out;
     }
     float freq = 0.0f;
+    float fm_amount = 0.0f;
+
     double sr = 0.0f;
     double invsr = 0.0f;
     float phase_ = 0.0f;
@@ -265,17 +267,19 @@ struct WaveTableOscillator
         waveposlag.snapTo(0.0f);
     }
 
-    float step()
+    float step(float fm_input)
     {
+        float fm_freq = freq + 128.0 * fm_amount * fm_input;
+        fm_freq = std::min<float>(fm_freq, sr / 2.0f);
         float phase = phase_;
         // Delta phase can be negative
-        float deltaPhase = freq * invsr * 1.0f;
+        float deltaPhase = fm_freq * invsr * 1.0f;
         phase += deltaPhase;
         // Wrap phase
         phase -= std::floor(phase);
         phase_ = phase;
         float index = phase * wavetable->waveLen * wavetable->quality;
-        float octave = std::log2(invsr / 2 / freq);
+        float octave = std::log2(invsr / 2 / fm_freq);
         // Get wavetable position, scaled from 0 to (waveCount - 1)
         float pos = waveposlag.getValue();
         waveposlag.process();
@@ -406,6 +410,7 @@ struct ImageSynth
         float prior_elevation_radians = 1000.0f;
         alignas(16) float ambicoeffs[64] = {0.0f};
         alignas(32) float output_buffer[blocksize * 65] = {0.0f};
+        float *fm_input_buffer = nullptr;
         bool rendered_silence = false;
         // SplitOnePoleFilter<float> gainfilter;
         ASREnvelope<blocksize> asr_env;
@@ -420,6 +425,7 @@ struct ImageSynth
             ebosc.setWidth(std::clamp(oscmorph, -1.0, 1.0));
 
             wtosc.setFrequency(frequency_hz);
+            wtosc.fm_amount = 1.0;
             wtosc.setSampleRate(samplerate);
             wtosc.phase_ = initphase;
 
@@ -464,7 +470,10 @@ struct ImageSynth
                     if constexpr (OSCTYPE == 0)
                         s = ebosc.step() * envgain;
                     else
-                        s = wtosc.step() * envgain;
+                    {
+                        s = wtosc.step(fm_input_buffer[i]) * envgain;
+                    }
+
                     buffer[i] = s;
                 }
             }
@@ -477,6 +486,7 @@ struct ImageSynth
     static constexpr size_t num_oscillators = 1024;
     std::array<Oscillator, num_oscillators> oscillators;
     Wavetable wt;
+    sst::basic_blocks::dsp::EBApproxSin<> fm_osc;
     int num_active_oscillators = 0;
     std::array<int, num_oscillators> oscillator_indices;
     Gray16Image volume_image;
@@ -607,6 +617,8 @@ struct ImageSynth
                  Tunings::Tuning &tuning, double tuning_amount, double risetime, double falltime,
                  double oscmorph)
     {
+        fm_osc.setSampleRate(sample_rate);
+        fm_osc.setFrequency(64.0);
         maxoscillators_used = 0;
         // std::cout << risetime << " " << falltime << "\n";
         if (num_active_oscillators == 0)
@@ -673,6 +685,11 @@ struct ImageSynth
     int maxoscillators_used = 0;
     void process_block(float **__restrict buffer)
     {
+        alignas(16) float fmbuf[blocksize];
+        for (int i = 0; i < blocksize; ++i)
+        {
+            fmbuf[i] = fm_osc.step();
+        }
         alignas(32) float sumbuf[blocksize][64] = {0.0};
         int outdursamples = out_dur * samplerate;
         int imgcolumn = (double)volume_image.width / outdursamples * phase;
@@ -686,6 +703,7 @@ struct ImageSynth
                 gain = gain * gain;
                 float oscmorph = oscwave_image.normalized_safe_zero(imgcolumn, j);
                 oscmorph = oscmorph;
+                oscillators[j].fm_input_buffer = fmbuf;
                 oscillators[j].process_block_to_owned_buffer<1>(gain, oscmorph);
                 if (!oscillators[j].rendered_silence)
                 {
@@ -1045,7 +1063,7 @@ inline void test_vcv_wavetable()
             float pitch = pitch_env.getValueAtPosition(tpos);
             osc.setFrequency(261.0 * std::pow(2.0, 1.0 / 12 * pitch));
         }
-        buf.getSample(0, i) = osc.step() * 0.5;
+        buf.getSample(0, i) = osc.step(0.0f) * 0.5;
     }
     auto end = std::chrono::high_resolution_clock::now();
     auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
@@ -1063,6 +1081,8 @@ int main(int argc, char **argv)
     if (argc >= 2)
     {
         render_image_synth_json_settings(argv[1]);
+        // std::string foo;
+        // std::cin >> foo;
         return 0;
     }
 
