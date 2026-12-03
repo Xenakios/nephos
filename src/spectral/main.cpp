@@ -20,6 +20,8 @@
 #include "sst/basic-blocks/dsp/EllipticBlepOscillators.h"
 #include "vcv_wavetable/minblep.hpp"
 #include "vcv_wavetable/Wavetable.hpp"
+#include "C:/develop/nephos/libs/libpng/png.h"
+// #include "C:/develop/nephos/libs/libpng/pnglibconf.h"
 
 template <size_t BLOCKSIZE> struct ASREnvelope
 {
@@ -949,8 +951,57 @@ inline void test_vcv_wavetable()
     writer->appendFrames(buf.getView());
 }
 
+struct GrayImage
+{
+    uint32_t width = 0;
+    uint32_t height = 0;
+    std::vector<uint16_t> pixels;
+
+    uint16_t pixel(uint32_t x, uint32_t y) const { return pixels[y * width + x]; }
+
+    float normalized(uint32_t x, uint32_t y) const { return pixel(x, y) / 65535.0f; }
+};
+
+bool load_png(const char *filename, GrayImage &result)
+{
+    png_image image{};
+    image.version = PNG_IMAGE_VERSION;
+
+    // Open PNG and read its header.
+    if (!png_image_begin_read_from_file(&image, filename))
+    {
+        std::cerr << "PNG error: " << image.message << '\n';
+        return false;
+    }
+
+    // Request 16-bit grayscale output.
+    image.format = PNG_FORMAT_LINEAR_Y;
+
+    result.width = image.width;
+    result.height = image.height;
+
+    result.pixels.resize(static_cast<size_t>(image.width) * image.height);
+
+    // Decode image into our buffer.
+    if (!png_image_finish_read(&image, nullptr, result.pixels.data(), 0, nullptr))
+    {
+        std::cerr << "PNG error: " << image.message << '\n';
+        png_image_free(&image);
+        return false;
+    }
+
+    png_image_free(&image);
+    return true;
+}
+
 int main(int argc, char **argv)
 {
+    GrayImage img;
+    if (load_png(R"(C:\develop\nephos\src\spectral\test_images\scores\img1.png)", img))
+    {
+        std::cout << "loaded image ok\n";
+    }
+    return 0;
     // test_ASR_envelop();
     // test_vcv_wavetable();
     // return 0;

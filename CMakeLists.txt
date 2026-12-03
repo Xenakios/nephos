@@ -35,6 +35,22 @@ include_directories(
 
 add_subdirectory(libs/fmt)
 
+include(FetchContent)
+
+set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+add_subdirectory(libs/zlib)
+
+# Tell libpng where to find zlib
+# set(ZLIB_ROOT "C:/develop/nephos/build/libs/zlib" CACHE PATH "" FORCE)
+set(ZLIB_INCLUDE_DIR "libs/zlib")
+# Build libpng
+set(PNG_SHARED OFF CACHE BOOL "" FORCE)
+set(PNG_STATIC ON CACHE BOOL "" FORCE)
+set(PNG_TESTS OFF CACHE BOOL "" FORCE)
+set(PNG_TOOLS OFF CACHE BOOL "" FORCE)
+
+add_subdirectory(libs/libpng)
+
 add_library(SQLITE libs/sqlite/sqlite3.c)
 
 add_library(AWLIMITED
@@ -114,6 +130,7 @@ target_link_libraries(SpectralTesting
         juce::juce_audio_utils
         juce::juce_dsp
         fmt
+        libs/libpng/libpng18_static
     PUBLIC
         # juce::juce_recommended_config_flags
         # juce::juce_recommended_warning_flags)
