@@ -38,6 +38,8 @@ add_subdirectory(libs/fmt)
 include(FetchContent)
 
 set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(ZLIB_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+set(ZLIB_BUILD_STATIC ON CACHE BOOL "" FORCE)
 add_subdirectory(libs/zlib)
 
 # Tell libpng where to find zlib
@@ -118,7 +120,7 @@ target_compile_options(SpectralTesting PRIVATE -mavx2 -mfma -Rpass=loop-vectoriz
 target_link_libraries(SpectralTesting
     PRIVATE
         fmt
-        zlib
+        libs/zlib/zs
         libs/libpng/libpng18_static
     PUBLIC
         # juce::juce_recommended_config_flags

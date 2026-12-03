@@ -47,13 +47,40 @@ struct Gray16Image
     {
         return pixel_safe_zero(x, y) / 65535.0f;
     }
-    void fill_all(uint32_t pix)
+    void fill_all(uint16_t pix)
     {
         for (uint32_t x = 0; x < width; ++x)
         {
             for (uint32_t y = 0; y < height; ++y)
             {
                 pixels[y * width + x] = pix;
+            }
+        }
+    }
+    uint16_t max_value() const
+    {
+        uint16_t maxv = 0;
+        for (uint32_t x = 0; x < width; ++x)
+        {
+            for (uint32_t y = 0; y < height; ++y)
+            {
+                maxv = std::max(maxv, pixels[y * width + x]);
+            }
+        }
+        return maxv;
+    }
+    void normalize()
+    {
+        float maxv = max_value();
+        if (maxv > 0)
+        {
+            float scaler = 65535.0 / maxv;
+            for (uint32_t x = 0; x < width; ++x)
+            {
+                for (uint32_t y = 0; y < height; ++y)
+                {
+                    pixels[y * width + x] *= scaler;
+                }
             }
         }
     }
@@ -70,7 +97,7 @@ bool load_png(std::string filename, Gray16Image &result)
         std::cerr << "PNG error: " << image.message << '\n';
         return false;
     }
-
+    // std::cout << fmt::format("format before read {}\n", image.format);
     // Request 16-bit grayscale output.
     image.format = PNG_FORMAT_LINEAR_Y;
 
@@ -86,6 +113,8 @@ bool load_png(std::string filename, Gray16Image &result)
         png_image_free(&image);
         return false;
     }
+
+    // std::cout << fmt::format("format after read {}\n", image.format);
     png_image_free(&image);
     return true;
 }
@@ -467,7 +496,6 @@ struct ImageSynth
         IT_OSCWAVE
     };
 
-    
     void load_image_from_file(std::string path, int whichtarget)
     {
         if (!volume_image.is_valid() && whichtarget != IT_VOLUME)
@@ -492,12 +520,17 @@ struct ImageSynth
         {
             volume_image = temp;
             num_active_oscillators = temp.height;
+            volume_image.normalize();
+            float maxlev = volume_image.max_value();
+            // maxlev /= 65535;
+            // maxlev = xenakios::decibelsToGain(maxlev);
+            std::cout << fmt::format("volume image maximum level {}\n", maxlev);
             return;
         }
 
         if (!(temp.width == volume_image.width && temp.height >= volume_image.height))
         {
-            //temp = temp.rescaled(volume_image.width, volume_image.height);
+            // temp = temp.rescaled(volume_image.width, volume_image.height);
             std::cout << fmt::format(
                 "rescaled oscillator parameter image size from {}x{} to {}x{}\n", temp.width,
                 temp.height, volume_image.width, volume_image.height);
@@ -609,11 +642,12 @@ struct ImageSynth
             double gaindb = 0.0;
             if (!harmseries_base_frequency)
             {
-                double oscnorm = xenakios::mapvalue<double>(i, 0, num_active_oscillators - 1, 1.0, 0.0);
+                double oscnorm =
+                    xenakios::mapvalue<double>(i, 0, num_active_oscillators - 1, 1.0, 0.0);
                 oscnorm = y_to_pitch_map.getValueAtPosition(oscnorm);
                 oscnorm = std::clamp(oscnorm, 0.0, 1.0);
-                double pitch =
-                    xenakios::mapvalue<double>(oscnorm, 0.0, 1.0, min_pitch_semitones, max_pitch_semitones);
+                double pitch = xenakios::mapvalue<double>(oscnorm, 0.0, 1.0, min_pitch_semitones,
+                                                          max_pitch_semitones);
                 double qpitch = quantize_pitch_binary(tuning, pitch + 60.0, 1.0, 0) - 60.0;
                 pitch = (1.0 - tuning_amount) * pitch + tuning_amount * qpitch;
                 hz = center_frequency * std::pow(2.0, 1.0 / 12 * pitch);
@@ -807,7 +841,7 @@ inline void render_image_synth(choc::value::ValueView state)
     double tuning_amount = std::clamp(state["tuning_amount"].getWithDefault(0.00), 0.0, 1.0);
     double oscmorph = std::clamp(state["oscillator_morph"].getWithDefault(0.5), 0.0, 1.0);
     double azi_offset = state["azimuth_offset_degrees"].getWithDefault(0.0);
-    
+
     auto syn = std::make_unique<ImageSynth>();
     syn->center_frequency = std::clamp(
         state["center_frequency"].getWithDefault(ImageSynth::default_middlec_hz), 100.0, 600.0);
