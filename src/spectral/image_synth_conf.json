@@ -8,7 +8,7 @@
     "volume_image": "C:\\develop\\nephos\\src\\spectral\\test_images\\scores\\harm_series_test_01.png",
     "azimuth_image": "C:\\develop\\nephos\\src\\spectral\\test_images\\gradients_fills\\azimuth_test_05.png",
     "elevation_image": "C:\\develop\\nephos\\src\\spectral\\test_images\\gradients_fills\\all_black.png",
-    "oscwave_image": "C:\\develop\\nephos\\src\\spectral\\test_images\\gradients_fills\\all_black.png",
+    "oscwave_image": "C:\\develop\\nephos\\src\\spectral\\test_images\\gradients_fills\\all_white.png",
     "center_frequency": 261.6255653005986,
     "harmonic_series_base_frequency": 48.0,
     "min_pitch_semitones": -36.0,

@@ -51,15 +51,25 @@ struct Gray16Image
     {
         return pixel_safe_zero(x, y) / 65535.0f;
     }
+    void fill_all(uint32_t pix)
+    {
+        for (uint32_t x = 0; x < width; ++x)
+        {
+            for (uint32_t y = 0; y < height; ++y)
+            {
+                pixels[y * width + x] = pix;
+            }
+        }
+    }
 };
 
-bool load_png(const char *filename, Gray16Image &result)
+bool load_png(std::string filename, Gray16Image &result)
 {
     png_image image{};
     image.version = PNG_IMAGE_VERSION;
 
     // Open PNG and read its header.
-    if (!png_image_begin_read_from_file(&image, filename))
+    if (!png_image_begin_read_from_file(&image, filename.c_str()))
     {
         std::cerr << "PNG error: " << image.message << '\n';
         return false;
@@ -446,9 +456,9 @@ struct ImageSynth
     int num_active_oscillators = 0;
     std::array<int, num_oscillators> oscillator_indices;
     Gray16Image volume_image;
-    juce::Image azimuth_image;
-    juce::Image elevation_image;
-    juce::Image oscwave_image;
+    Gray16Image azimuth_image;
+    Gray16Image elevation_image;
+    Gray16Image oscwave_image;
     std::minstd_rand0 rng{123457};
     double samplerate = 0.0;
     double phase = 0.0;
@@ -461,52 +471,40 @@ struct ImageSynth
         IT_OSCWAVE
     };
 
-    void load_volume_image_from_file(std::string path)
-    {
-        if (load_png(path.c_str(), volume_image))
-        {
-            num_active_oscillators = volume_image.height;
-        }
-        else
-            throw std::runtime_error(fmt::format("could not load {}", path));
-    }
-
-    void load_image_from_file(juce::String path, int whichtarget)
+    
+    void load_image_from_file(std::string path, int whichtarget)
     {
         if (!volume_image.is_valid() && whichtarget != IT_VOLUME)
             throw std::runtime_error(
                 "volume image must be set first to determine the number of oscillators needed");
-        auto temp = juce::ImageFileFormat::loadFrom(path);
-        if (!temp.isValid())
+        Gray16Image temp;
+        load_png(path, temp);
+
+        if (!temp.is_valid())
         {
             if (num_active_oscillators == 0)
                 throw std::runtime_error("number of oscillators is 0, should not have happened");
             std::cout << "could not load image file : " << path
                       << " (substituting with all black image)\n";
-
-            temp = juce::Image{juce::Image::ARGB, (int)volume_image.width, num_active_oscillators,
-                               true};
-            juce::Graphics g{temp};
-            g.fillAll(juce::Colours::black);
+            temp.fill_all(0);
         }
-        if (temp.getWidth() < 128 || temp.getHeight() < 128)
+        if (temp.width < 128 || temp.height < 128)
             throw std::runtime_error(std::format("image {} has an unreasonably small size {}x{}",
-                                                 path.toStdString(), temp.getWidth(),
-                                                 temp.getHeight()));
-        /*
-                                                 if (whichtarget == IT_VOLUME)
+                                                 path, temp.width, temp.height));
+
+        if (whichtarget == IT_VOLUME)
         {
             volume_image = temp;
-            num_active_oscillators = temp.getHeight();
+            num_active_oscillators = temp.height;
             return;
         }
-            */
-        if (!(temp.getWidth() == volume_image.width && temp.getHeight() >= volume_image.height))
+
+        if (!(temp.width == volume_image.width && temp.height >= volume_image.height))
         {
-            temp = temp.rescaled(volume_image.width, volume_image.height);
+            //temp = temp.rescaled(volume_image.width, volume_image.height);
             std::cout << fmt::format(
-                "rescaled oscillator parameter image size from {}x{} to {}x{}\n", temp.getWidth(),
-                temp.getHeight(), volume_image.width, volume_image.height);
+                "rescaled oscillator parameter image size from {}x{} to {}x{}\n", temp.width,
+                temp.height, volume_image.width, volume_image.height);
         }
         if (whichtarget == IT_AZIMUTH)
         {
@@ -657,18 +655,18 @@ struct ImageSynth
             [&](std::size_t j) {
                 float gain = volume_image.normalized_safe_zero(imgcolumn, j);
                 gain = gain * gain;
-                float oscmorph = oscwave_image.getPixelAt(imgcolumn, j).getBrightness();
+                float oscmorph = oscwave_image.normalized_safe_zero(imgcolumn, j);
                 oscmorph = oscmorph;
                 oscillators[j].process_block_to_owned_buffer<1>(gain, oscmorph);
                 if (!oscillators[j].rendered_silence)
                 {
                     ++oscsused;
                     ++nonsilentvoiceblocks;
-                    float azimuth = azimuth_image.getPixelAt(imgcolumn, j).getBrightness();
+                    float azimuth = azimuth_image.normalized_safe_zero(imgcolumn, j);
                     azimuth = juce::jmap<float>(azimuth, 0.0f, 1.0f, -180.0f, 180.0f);
                     azimuth = wrap_value_no_loop(-180.0f, azimuth + azimuth_offset, 180.0f);
                     azimuth = degreesToRadians(azimuth);
-                    float elevation = elevation_image.getPixelAt(imgcolumn, j).getBrightness();
+                    float elevation = elevation_image.normalized_safe_zero(imgcolumn, j);
                     elevation = juce::jmap<float>(elevation, 0.0f, 1.0f, -180.0f, 180.0f);
                     elevation = wrap_value_no_loop(-180.0f, elevation + 180.0f, 180.0f);
                     elevation = degreesToRadians(elevation);
@@ -859,8 +857,7 @@ inline void render_image_synth(choc::value::ValueView state)
                   << *syn->harmseries_base_frequency << "\n";
     }
 
-    syn->load_volume_image_from_file(vol_image);
-    // syn->load_image_from_file(vol_image, ImageSynth::IT_VOLUME);
+    syn->load_image_from_file(vol_image, ImageSynth::IT_VOLUME);
     syn->load_image_from_file(azi_image, ImageSynth::IT_AZIMUTH);
     syn->load_image_from_file(elev_image, ImageSynth::IT_ELEVATION);
     syn->load_image_from_file(owave_image, ImageSynth::IT_OSCWAVE);
@@ -871,7 +868,7 @@ inline void render_image_synth(choc::value::ValueView state)
         if (fn.empty())
             return;
         std::cout << "generating preview image " << fn << "\n";
-        auto img = juce::Image(); //syn->generate_quasi_spectrogram(tuning, tuning_amount);
+        auto img = juce::Image(); // syn->generate_quasi_spectrogram(tuning, tuning_amount);
         juce::PNGImageFormat format;
         juce::File outfile(fn);
         outfile.deleteFile();
