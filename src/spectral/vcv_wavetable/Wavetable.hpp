@@ -191,13 +191,16 @@ struct Wavetable
             size_t count = numframes * framelen;
             samples.clear();
             samples.resize(count);
+            float maxval = 0.0;
             for (size_t i = 0; i < count; ++i)
             {
                 uint16_t raw = 0;
                 infile.read((char *)&raw, 2);
                 int16_t value = std::bit_cast<int16_t>(raw);
                 samples[i] = float(value) / 32768.0f;
+                maxval = std::max(maxval, samples[i]);
             }
+            std::cout << ".wt file max sample value " << maxval << "\n";
             interpolate();
         }
         catch (std::exception &ex)

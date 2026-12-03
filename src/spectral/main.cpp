@@ -639,7 +639,7 @@ struct ImageSynth
 
         wt.setQuality(8);
         wt.reset();
-        wt.load_wt(R"(C:\ProgramData\Surge XT\wavetables\Waldorf\FMBell WM.wt)");
+        wt.load_wt(R"(C:\ProgramData\Surge XT\wavetables\Waldorf\Tubular.wt)");
         // wt.load(R"(C:\ProgramData\Surge XT\wavetables\Basic\Sine Octaves HQ.wav)");
         std::cout << "wavetable has " << wt.getWaveCount() << " waves\n";
 
@@ -676,7 +676,7 @@ struct ImageSynth
                 // std::cout << hz << " ";
             }
 
-            double gain = xenakios::decibelsToGain(gaindb) * (1.0 / 2);
+            double gain = xenakios::decibelsToGain(gaindb);
             oscillators[i].wtosc.wavetable = &wt;
             oscillators[i].reset(samplerate, hz, gain, phasedist(rng) * phase_randomization,
                                  risetime, falltime, oscmorph, fm_amount);
@@ -778,7 +778,7 @@ struct ImageSynth
         for (int i = 0; i < blocksize; ++i)
             for (int ch = 0; ch < num_out_chans; ++ch)
                 buffer[ch][i] = 0.0f;
-        const float attengain = 1.0 / 8.0;
+        const float attengain = 1.0 / 2.0;
         for (int j = 0; j < oscillators.size(); ++j)
         {
             if (!oscillators[j].rendered_silence)
