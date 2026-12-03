@@ -100,9 +100,7 @@ add_executable(NephosCLI
     src/octoshifter/modcurves.cpp
 )
 
-juce_add_console_app(SpectralTesting
-    PRODUCT_NAME "Console App Example"
-) 
+add_executable(SpectralTesting)
 
 target_sources(SpectralTesting
     PRIVATE
@@ -112,24 +110,15 @@ target_sources(SpectralTesting
     
 target_compile_definitions(SpectralTesting
 PRIVATE
-    NOJUCE=0
-    # JUCE_WEB_BROWSER and JUCE_USE_CURL would be on by default, but you might not need them.
-    JUCE_WEB_BROWSER=0  # If you remove this, add `NEEDS_WEB_BROWSER TRUE` to the `juce_add_console_app` call
     _USE_MATH_DEFINES=1
-    JUCE_PLUGINHOST_VST3=1
-    JUCE_DISPLAY_SPLASH_SCREEN=0
-    JUCE_USE_CURL=0)    # If you remove this, add `NEEDS_CURL TRUE` to the `juce_add_console_app` call
+    )    
     
-target_compile_options(SpectralTesting PRIVATE -mavx2 -mfma -Rpass=loop-vectorize
-            -Rpass-missed=loop-vectorize)
+target_compile_options(SpectralTesting PRIVATE -mavx2 -mfma -Rpass=loop-vectorize -Rpass-missed=loop-vectorize)
 
 target_link_libraries(SpectralTesting
     PRIVATE
-        # ConsoleAppData            # If you'd created a binary data target, you'd link to it here
-        juce::juce_core
-        juce::juce_audio_utils
-        juce::juce_dsp
         fmt
+        zlib
         libs/libpng/libpng18_static
     PUBLIC
         # juce::juce_recommended_config_flags

@@ -1,7 +1,3 @@
-#include "juce_audio_basics/juce_audio_basics.h"
-#include "juce_audio_formats/juce_audio_formats.h"
-#include "juce_dsp/juce_dsp.h"
-#include "juce_graphics/juce_graphics.h"
 #include <span>
 #include <execution>
 #include "fmt/format.h"
@@ -407,7 +403,7 @@ struct ImageSynth
         {
             process_block<OSCTYPE>(output_buffer, gain, oscmorph);
         }
-        const float cut_th = juce::Decibels::decibelsToGain(-72.0);
+        const float cut_th = xenakios::decibelsToGain(-72.0);
         template <int OSCTYPE>
         void process_block(float *__restrict buffer, float gain, float oscmorph)
         {
@@ -613,11 +609,11 @@ struct ImageSynth
             double gaindb = 0.0;
             if (!harmseries_base_frequency)
             {
-                double oscnorm = juce::jmap<double>(i, 0, num_active_oscillators - 1, 1.0, 0.0);
+                double oscnorm = xenakios::mapvalue<double>(i, 0, num_active_oscillators - 1, 1.0, 0.0);
                 oscnorm = y_to_pitch_map.getValueAtPosition(oscnorm);
                 oscnorm = std::clamp(oscnorm, 0.0, 1.0);
                 double pitch =
-                    juce::jmap<double>(oscnorm, 0.0, 1.0, min_pitch_semitones, max_pitch_semitones);
+                    xenakios::mapvalue<double>(oscnorm, 0.0, 1.0, min_pitch_semitones, max_pitch_semitones);
                 double qpitch = quantize_pitch_binary(tuning, pitch + 60.0, 1.0, 0) - 60.0;
                 pitch = (1.0 - tuning_amount) * pitch + tuning_amount * qpitch;
                 hz = center_frequency * std::pow(2.0, 1.0 / 12 * pitch);
@@ -627,12 +623,12 @@ struct ImageSynth
             {
                 hz = *harmseries_base_frequency +
                      *harmseries_base_frequency * ((num_active_oscillators - 1) - i);
-                gaindb = juce::jmap<float>(i, 0, num_active_oscillators - 1, -48.0, 0.0);
+                gaindb = xenakios::mapvalue<double>(i, 0, num_active_oscillators - 1, -48.0, 0.0);
                 gaindb = std::clamp(gaindb, -96.0, 0.0);
                 // std::cout << hz << " ";
             }
 
-            double gain = juce::Decibels::decibelsToGain(gaindb) * (1.0 / 2);
+            double gain = xenakios::decibelsToGain(gaindb) * (1.0 / 2);
             oscillators[i].wtosc.wavetable = &wt;
             oscillators[i].reset(samplerate, hz, gain, phasedist(rng) * phase_randomization,
                                  risetime, falltime, oscmorph);
@@ -663,11 +659,11 @@ struct ImageSynth
                     ++oscsused;
                     ++nonsilentvoiceblocks;
                     float azimuth = azimuth_image.normalized_safe_zero(imgcolumn, j);
-                    azimuth = juce::jmap<float>(azimuth, 0.0f, 1.0f, -180.0f, 180.0f);
+                    azimuth = xenakios::mapvalue<float>(azimuth, 0.0f, 1.0f, -180.0f, 180.0f);
                     azimuth = wrap_value_no_loop(-180.0f, azimuth + azimuth_offset, 180.0f);
                     azimuth = degreesToRadians(azimuth);
                     float elevation = elevation_image.normalized_safe_zero(imgcolumn, j);
-                    elevation = juce::jmap<float>(elevation, 0.0f, 1.0f, -180.0f, 180.0f);
+                    elevation = xenakios::mapvalue<float>(elevation, 0.0f, 1.0f, -180.0f, 180.0f);
                     elevation = wrap_value_no_loop(-180.0f, elevation + 180.0f, 180.0f);
                     elevation = degreesToRadians(elevation);
                     if (oscillators[j].prior_azimuth_radians != azimuth ||
@@ -811,7 +807,7 @@ inline void render_image_synth(choc::value::ValueView state)
     double tuning_amount = std::clamp(state["tuning_amount"].getWithDefault(0.00), 0.0, 1.0);
     double oscmorph = std::clamp(state["oscillator_morph"].getWithDefault(0.5), 0.0, 1.0);
     double azi_offset = state["azimuth_offset_degrees"].getWithDefault(0.0);
-    juce::ScopedJuceInitialiser_GUI gui_init;
+    
     auto syn = std::make_unique<ImageSynth>();
     syn->center_frequency = std::clamp(
         state["center_frequency"].getWithDefault(ImageSynth::default_middlec_hz), 100.0, 600.0);
@@ -864,6 +860,7 @@ inline void render_image_synth(choc::value::ValueView state)
     syn->prepare(sr, amborder, outlenseconds, tuning, tuning_amount, risetime, falltime, oscmorph);
     if (state.hasObjectMember("output_spectrogram_filename"))
     {
+        /*
         std::string fn = state["output_spectrogram_filename"].getWithDefault("");
         if (fn.empty())
             return;
@@ -874,6 +871,7 @@ inline void render_image_synth(choc::value::ValueView state)
         outfile.deleteFile();
         auto ostream = outfile.createOutputStream();
         format.writeImageToStream(img, *ostream);
+        */
     }
     choc::buffer::ChannelArrayBuffer<float> outbuffer{numoutchans, ImageSynth::blocksize};
     choc::audio::AudioFileProperties props;
@@ -890,7 +888,8 @@ inline void render_image_synth(choc::value::ValueView state)
     double benchmarkaccum = 0.0;
     int benchcounter = 0;
     int outcounter = 0;
-    juce::ScopedNoDenormals nodenomarmals;
+    _MM_SET_FLUSH_ZERO_MODE(_MM_FLUSH_ZERO_ON);
+    _MM_SET_DENORMALS_ZERO_MODE(_MM_DENORMALS_ZERO_ON);
     auto start = std::chrono::high_resolution_clock::now();
     while (outcounter < outlensamples)
     {
