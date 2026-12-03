@@ -168,11 +168,48 @@ struct Wavetable
         delete[] inF;
         delete[] outF;
     }
+    void load_wt(std::string path)
+    {
+        try
+        {
+            std::ifstream infile(path, std::ios::binary);
+            uint8_t magic[5] = {0};
+            infile.read((char *)magic, 4);
+            // std::cout << magic << "\n";
+            uint32_t framelen = 0;
+            infile.read((char *)&framelen, 4);
+            // std::cout << framelen << "\n";
+            waveLen = framelen;
+            uint16_t numframes = 0;
+            infile.read((char *)&numframes, 2);
+            // std::cout << numframes << "\n";
+            uint16_t flags = 0;
+            infile.read((char *)&flags, 2);
+            if (flags != 4)
+                throw std::runtime_error("wrong wt sample type");
+            // std::cout << flags << "\n";
+            size_t count = numframes * framelen;
+            samples.clear();
+            samples.resize(count);
+            for (size_t i = 0; i < count; ++i)
+            {
+                uint16_t raw = 0;
+                infile.read((char *)&raw, 2);
+                int16_t value = std::bit_cast<int16_t>(raw);
+                samples[i] = float(value) / 32768.0f;
+            }
+            interpolate();
+        }
+        catch (std::exception &ex)
+        {
+            std::cout << ex.what() << "\n";
+        }
+    }
     void load(std::string path)
     {
         loading = true;
         // HACK Sleep 100us so DSP thread is likely to finish processing before we resize the vector
-        std::this_thread::sleep_for(std::chrono::duration<double>(100e-6));
+        // std::this_thread::sleep_for(std::chrono::duration<double>(100e-6));
 
         // Load WAV
         choc::audio::WAVAudioFileFormat<false> wavformat;
@@ -190,7 +227,8 @@ struct Wavetable
         if (((int)props.sampleRate & ((int)props.sampleRate - 1)) == 0)
             waveLen = props.sampleRate;
         float *pointers[1] = {samples.data()};
-        choc::buffer::ChannelArrayView<float> monoview{{pointers}, {1, (unsigned int)props.numFrames}};
+        choc::buffer::ChannelArrayView<float> monoview{{pointers},
+                                                       {1, (unsigned int)props.numFrames}};
         if (!reader->readFrames(0, monoview))
         {
             std::cout << "could not read wav file\n";

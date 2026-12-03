@@ -639,6 +639,7 @@ struct ImageSynth
 
         wt.setQuality(8);
         wt.reset();
+        wt.load_wt(R"(C:\ProgramData\Surge XT\wavetables\Waldorf\FMBell WM.wt)");
         // wt.load(R"(C:\ProgramData\Surge XT\wavetables\Basic\Sine Octaves HQ.wav)");
         std::cout << "wavetable has " << wt.getWaveCount() << " waves\n";
 
@@ -1001,8 +1002,8 @@ inline void test_ASR_envelop()
     {
         for (int i = 0; i < 10; ++i)
             controldata.push_back(0.0f);
-        //for (int i = 0; i < 20; ++i)
-        //    controldata.push_back(1.0f);
+        // for (int i = 0; i < 20; ++i)
+        //     controldata.push_back(1.0f);
         for (int i = 0; i < 100; ++i)
             controldata.push_back(gaindist(rng));
         for (int i = 0; i < 100; ++i)
@@ -1013,7 +1014,7 @@ inline void test_ASR_envelop()
     unsigned int outlen = blocksize * controldata.size();
     ASREnvelope<blocksize> env;
     env.reset(sr, 0.05, 0.1);
-    
+
     sst::basic_blocks::dsp::EBApproxSin<> sino;
     sino.setSampleRate(sr);
     sino.setFrequency(1000.0);
@@ -1074,11 +1075,41 @@ inline void test_vcv_wavetable()
     writer->appendFrames(buf.getView());
 }
 
+inline void test_read_wt()
+{
+    std::ifstream infile(R"(C:\ProgramData\Surge XT\wavetables\Basic\Sine Octaves.wt)",
+                         std::ios::binary);
+    uint8_t magic[5] = {0};
+    infile.read((char *)magic, 4);
+    std::cout << magic << "\n";
+    uint32_t framelen = 0;
+    infile.read((char *)&framelen, 4);
+    std::cout << framelen << "\n";
+    uint16_t numframes = 0;
+    infile.read((char *)&numframes, 2);
+    std::cout << numframes << "\n";
+    uint16_t flags = 0;
+    infile.read((char *)&flags, 2);
+    std::cout << flags << "\n";
+    size_t count = numframes * framelen;
+    std::vector<float> samples;
+    samples.resize(count);
+    for (size_t i = 0; i < count; ++i)
+    {
+        uint16_t raw = 0;
+        infile.read((char *)&raw, 2);
+        int16_t value = std::bit_cast<int16_t>(raw);
+        samples[i] = float(value) / 32768.0f;
+    }
+}
+
 int main(int argc, char **argv)
 {
-    // test_ASR_envelop();
-    // test_vcv_wavetable();
+    // test_read_wt();
     // return 0;
+    //  test_ASR_envelop();
+    //  test_vcv_wavetable();
+    //  return 0;
     if (argc >= 2)
     {
         render_image_synth_json_settings(argv[1]);
