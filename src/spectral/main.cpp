@@ -137,7 +137,7 @@ template <size_t BLOCKSIZE> struct ASREnvelope
     sst::basic_blocks::dsp::OnePoleLag<float, true> sus_gainlag;
     void reset(float samplerate, float attack_seconds, float release_seconds)
     {
-        sus_gainlag.setRateInMilliseconds(5.0, samplerate, 1.0);
+        sus_gainlag.setRateInMilliseconds(50.0, samplerate, 1.0);
         sus_gainlag.snapTo(1.0f);
         attack = attack_seconds;
         release = release_seconds;
@@ -991,42 +991,39 @@ inline void test_ASR_envelop()
     props.numChannels = 1;
     props.sampleRate = sr;
     choc::audio::WAVAudioFileFormat<true> wavformat;
-    auto writer = wavformat.createWriter(
-        R"(C:\develop\nephos\build\SpectralTesting_artefacts\Release\asr_test01.wav)", props);
+    auto writer = wavformat.createWriter(R"(C:\develop\nephos\build\asr_test01.wav)", props);
     float outlenseconds = 3.0;
-    unsigned int outlen = sr * outlenseconds;
-    const size_t blocksize = 64;
+    std::minstd_rand0 rng;
+    std::uniform_real_distribution<float> gaindist{0.1f, 1.0f};
+    const size_t blocksize = 128;
+    std::vector<float> controldata;
+    for (int j = 0; j < 2; ++j)
+    {
+        for (int i = 0; i < 10; ++i)
+            controldata.push_back(0.0f);
+        //for (int i = 0; i < 20; ++i)
+        //    controldata.push_back(1.0f);
+        for (int i = 0; i < 100; ++i)
+            controldata.push_back(gaindist(rng));
+        for (int i = 0; i < 100; ++i)
+            controldata.push_back(0.0f);
+    }
     choc::buffer::ChannelArrayBuffer<float> buf(1, blocksize);
     buf.clear();
+    unsigned int outlen = blocksize * controldata.size();
     ASREnvelope<blocksize> env;
-    env.reset(sr, 0.2, 0.5);
-    int i = 0;
+    env.reset(sr, 0.05, 0.1);
+    
     sst::basic_blocks::dsp::EBApproxSin<> sino;
     sino.setSampleRate(sr);
     sino.setFrequency(1000.0);
-    xenakios::Envelope gate_env;
-    gate_env.addPoint({0.0, 0.0});
-    gate_env.addPoint({0.5, 0.0});
-    gate_env.addPoint({0.501, 1.0});
-    gate_env.addPoint({1.0, 1.0});
-    gate_env.addPoint({1.001, 0.0});
-    gate_env.addPoint({1.4, 0.0});
-    gate_env.addPoint({1.401, 1.0});
-    gate_env.addPoint({2.000, 1.0});
-    gate_env.addPoint({2.001, 0.0});
-    gate_env.addPoint({2.500, 0.0});
-    gate_env.addPoint({2.501, 1.0});
-    gate_env.addPoint({2.600, 1.0});
-    gate_env.addPoint({2.601, 0.0});
-    while (i < outlen)
+    for (int j = 0; j < controldata.size(); ++j)
     {
-        double tpos = i / sr;
-        float gate = gate_env.getValueAtPosition(tpos);
-        env.process_block(gate, 1.0);
+        bool gate = controldata[j] > 0.0f;
+        env.process_block(gate, controldata[j]);
         for (int i = 0; i < blocksize; ++i)
-            buf.getSample(0, i) = sino.step() * env.outputblock[i];
+            buf.getSample(0, i) = sino.step() * env.outputblock[i] * 0.8;
         writer->appendFrames(buf.getView());
-        i += blocksize;
     }
 }
 
