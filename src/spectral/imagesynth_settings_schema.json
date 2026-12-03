@@ -66,6 +66,12 @@
       "exclusiveMinimum": 0,
       "description": "Frequency in Hz for pitch 0 (Middle C)"
     },
+    "fm_frequency": {
+      "type": "number"
+    },
+    "fm_amount": {
+      "type": "number"
+    },
     "min_pitch_semitones": {
       "type": "number"
     },

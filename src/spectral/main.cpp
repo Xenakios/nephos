@@ -269,7 +269,7 @@ struct WaveTableOscillator
 
     float step(float fm_input)
     {
-        float fm_freq = freq + 128.0 * fm_amount * fm_input;
+        float fm_freq = freq + 256.0f * fm_amount * fm_input;
         fm_freq = std::min<float>(fm_freq, sr / 2.0f);
         float phase = phase_;
         // Delta phase can be negative
@@ -416,7 +416,7 @@ struct ImageSynth
         ASREnvelope<blocksize> asr_env;
 
         void reset(double sr, double frequency_hz, double ogain, double initphase, double risetime,
-                   double falltime, double oscmorph)
+                   double falltime, double oscmorph, double fm_amount)
         {
             samplerate = sr;
             ebosc.setSampleRate(sr);
@@ -425,7 +425,7 @@ struct ImageSynth
             ebosc.setWidth(std::clamp(oscmorph, -1.0, 1.0));
 
             wtosc.setFrequency(frequency_hz);
-            wtosc.fm_amount = 1.0;
+            wtosc.fm_amount = fm_amount;
             wtosc.setSampleRate(samplerate);
             wtosc.phase_ = initphase;
 
@@ -608,6 +608,8 @@ struct ImageSynth
     double min_pitch_semitones = -36.0;
     double max_pitch_semitones = 60.0f;
     double phase_randomization = 1.0;
+    double fm_amount = 0.0;
+    double fm_frequency = 1.0;
     int ambisonics_order = 0;
     int num_out_chans = 0;
     float azimuth_offset = 0.0;
@@ -618,7 +620,7 @@ struct ImageSynth
                  double oscmorph)
     {
         fm_osc.setSampleRate(sample_rate);
-        fm_osc.setFrequency(64.0);
+        fm_osc.setFrequency(fm_frequency);
         maxoscillators_used = 0;
         // std::cout << risetime << " " << falltime << "\n";
         if (num_active_oscillators == 0)
@@ -676,7 +678,7 @@ struct ImageSynth
             double gain = xenakios::decibelsToGain(gaindb) * (1.0 / 2);
             oscillators[i].wtosc.wavetable = &wt;
             oscillators[i].reset(samplerate, hz, gain, phasedist(rng) * phase_randomization,
-                                 risetime, falltime, oscmorph);
+                                 risetime, falltime, oscmorph, fm_amount);
         }
         // std::cout << "\n";
     }
@@ -860,6 +862,8 @@ inline void render_image_synth(choc::value::ValueView state)
     double azi_offset = state["azimuth_offset_degrees"].getWithDefault(0.0);
 
     auto syn = std::make_unique<ImageSynth>();
+    syn->fm_amount = state["fm_amount"].getWithDefault(0.0);
+    syn->fm_frequency = state["fm_frequency"].getWithDefault(1.0);
     syn->center_frequency = std::clamp(
         state["center_frequency"].getWithDefault(ImageSynth::default_middlec_hz), 100.0, 600.0);
     setup_pitch_range(*syn, state);
