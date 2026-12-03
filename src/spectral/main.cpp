@@ -75,13 +75,12 @@ struct Gray16Image
         if (maxv > 0)
         {
             float scaler = 65535.0 / maxv;
-            for (uint32_t x = 0; x < width; ++x)
-            {
-                for (uint32_t y = 0; y < height; ++y)
+            for (uint32_t y = 0; y < height; ++y)
+                for (uint32_t x = 0; x < width; ++x)
                 {
+
                     pixels[y * width + x] *= scaler;
                 }
-            }
         }
     }
 };
@@ -927,7 +926,7 @@ inline void render_image_synth(choc::value::ValueView state)
     auto start = std::chrono::high_resolution_clock::now();
     while (outcounter < outlensamples)
     {
-        if (outcounter / ImageSynth::blocksize % 512 == 0)
+        if (outcounter / ImageSynth::blocksize % 256 == 0)
         {
             std::cout << 100.0 / outlensamples * outcounter << "%\r";
         }
