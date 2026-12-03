@@ -23,6 +23,67 @@
 #include "C:/develop/nephos/libs/libpng/png.h"
 // #include "C:/develop/nephos/libs/libpng/pnglibconf.h"
 
+struct Gray16Image
+{
+    uint32_t width = 0;
+    uint32_t height = 0;
+    std::vector<uint16_t> pixels;
+    bool is_valid() const { return width > 0 && height > 0; }
+
+    // unsafe access, ensure yourself the coordinates are within the
+    // valid area!
+    uint16_t pixel(uint32_t x, uint32_t y) const { return pixels[y * width + x]; }
+    // allows negative coordinates
+    uint16_t pixel_safe_clamp(int32_t x, int32_t y) const
+    {
+        x = std::clamp(x, 0, (int)width - 1);
+        y = std::clamp(y, 0, (int)height - 1);
+        return pixels[y * width + x];
+    }
+    uint16_t pixel_safe_zero(uint32_t x, uint32_t y) const
+    {
+        if (x < width && y < height)
+            return pixels[y * width + x];
+        return 0;
+    }
+    float normalized(uint32_t x, uint32_t y) const { return pixel(x, y) / 65535.0f; }
+    float normalized_safe_zero(uint32_t x, uint32_t y) const
+    {
+        return pixel_safe_zero(x, y) / 65535.0f;
+    }
+};
+
+bool load_png(const char *filename, Gray16Image &result)
+{
+    png_image image{};
+    image.version = PNG_IMAGE_VERSION;
+
+    // Open PNG and read its header.
+    if (!png_image_begin_read_from_file(&image, filename))
+    {
+        std::cerr << "PNG error: " << image.message << '\n';
+        return false;
+    }
+
+    // Request 16-bit grayscale output.
+    image.format = PNG_FORMAT_LINEAR_Y;
+
+    result.width = image.width;
+    result.height = image.height;
+
+    result.pixels.resize(static_cast<size_t>(image.width) * image.height);
+
+    // Decode image into our buffer.
+    if (!png_image_finish_read(&image, nullptr, result.pixels.data(), 0, nullptr))
+    {
+        std::cerr << "PNG error: " << image.message << '\n';
+        png_image_free(&image);
+        return false;
+    }
+    png_image_free(&image);
+    return true;
+}
+
 template <size_t BLOCKSIZE> struct ASREnvelope
 {
     enum STATE
@@ -384,7 +445,7 @@ struct ImageSynth
     Wavetable wt;
     int num_active_oscillators = 0;
     std::array<int, num_oscillators> oscillator_indices;
-    juce::Image volume_image;
+    Gray16Image volume_image;
     juce::Image azimuth_image;
     juce::Image elevation_image;
     juce::Image oscwave_image;
@@ -400,9 +461,19 @@ struct ImageSynth
         IT_OSCWAVE
     };
 
+    void load_volume_image_from_file(std::string path)
+    {
+        if (load_png(path.c_str(), volume_image))
+        {
+            num_active_oscillators = volume_image.height;
+        }
+        else
+            throw std::runtime_error(fmt::format("could not load {}", path));
+    }
+
     void load_image_from_file(juce::String path, int whichtarget)
     {
-        if (!volume_image.isValid() && whichtarget != IT_VOLUME)
+        if (!volume_image.is_valid() && whichtarget != IT_VOLUME)
             throw std::runtime_error(
                 "volume image must be set first to determine the number of oscillators needed");
         auto temp = juce::ImageFileFormat::loadFrom(path);
@@ -413,7 +484,7 @@ struct ImageSynth
             std::cout << "could not load image file : " << path
                       << " (substituting with all black image)\n";
 
-            temp = juce::Image{juce::Image::ARGB, volume_image.getWidth(), num_active_oscillators,
+            temp = juce::Image{juce::Image::ARGB, (int)volume_image.width, num_active_oscillators,
                                true};
             juce::Graphics g{temp};
             g.fillAll(juce::Colours::black);
@@ -422,19 +493,20 @@ struct ImageSynth
             throw std::runtime_error(std::format("image {} has an unreasonably small size {}x{}",
                                                  path.toStdString(), temp.getWidth(),
                                                  temp.getHeight()));
-        if (whichtarget == IT_VOLUME)
+        /*
+                                                 if (whichtarget == IT_VOLUME)
         {
             volume_image = temp;
             num_active_oscillators = temp.getHeight();
             return;
         }
-        if (!(temp.getWidth() == volume_image.getWidth() &&
-              temp.getHeight() >= volume_image.getHeight()))
+            */
+        if (!(temp.getWidth() == volume_image.width && temp.getHeight() >= volume_image.height))
         {
-            temp = temp.rescaled(volume_image.getWidth(), volume_image.getHeight());
+            temp = temp.rescaled(volume_image.width, volume_image.height);
             std::cout << fmt::format(
                 "rescaled oscillator parameter image size from {}x{} to {}x{}\n", temp.getWidth(),
-                temp.getHeight(), volume_image.getWidth(), volume_image.getHeight());
+                temp.getHeight(), volume_image.width, volume_image.height);
         }
         if (whichtarget == IT_AZIMUTH)
         {
@@ -453,6 +525,7 @@ struct ImageSynth
     // other transformations affect the original image
     // it obviously isn't an actual audio spectrogram because this doesn't
     // take into account the oscillator waveform, amplitude modulation sidebands etc
+    /*
     juce::Image generate_quasi_spectrogram(Tunings::Tuning &tuning, double tuning_amount)
     {
         juce::Image result{juce::Image::ARGB, volume_image.getWidth(), volume_image.getHeight(),
@@ -492,6 +565,7 @@ struct ImageSynth
         std::cout << nonblackcount << " non black pixels found\n";
         return result;
     }
+        */
     static constexpr double default_middlec_hz = 261.6255653005986;
     double center_frequency = default_middlec_hz;
     std::optional<double> harmseries_base_frequency;
@@ -574,14 +648,14 @@ struct ImageSynth
     {
         alignas(32) float sumbuf[blocksize][64] = {0.0};
         int outdursamples = out_dur * samplerate;
-        int imgcolumn = (double)volume_image.getWidth() / outdursamples * phase;
-        imgcolumn = std::clamp(imgcolumn, 0, volume_image.getWidth() - 1);
+        int imgcolumn = (double)volume_image.width / outdursamples * phase;
+        // imgcolumn = std::clamp(imgcolumn, 0, volume_image.getWidth() - 1);
         phase += blocksize;
         int oscsused = 0;
         std::for_each(
             oscillator_indices.begin(), oscillator_indices.begin() + num_active_oscillators,
             [&](std::size_t j) {
-                float gain = volume_image.getPixelAt(imgcolumn, j).getBrightness();
+                float gain = volume_image.normalized_safe_zero(imgcolumn, j);
                 gain = gain * gain;
                 float oscmorph = oscwave_image.getPixelAt(imgcolumn, j).getBrightness();
                 oscmorph = oscmorph;
@@ -785,7 +859,8 @@ inline void render_image_synth(choc::value::ValueView state)
                   << *syn->harmseries_base_frequency << "\n";
     }
 
-    syn->load_image_from_file(vol_image, ImageSynth::IT_VOLUME);
+    syn->load_volume_image_from_file(vol_image);
+    // syn->load_image_from_file(vol_image, ImageSynth::IT_VOLUME);
     syn->load_image_from_file(azi_image, ImageSynth::IT_AZIMUTH);
     syn->load_image_from_file(elev_image, ImageSynth::IT_ELEVATION);
     syn->load_image_from_file(owave_image, ImageSynth::IT_OSCWAVE);
@@ -796,7 +871,7 @@ inline void render_image_synth(choc::value::ValueView state)
         if (fn.empty())
             return;
         std::cout << "generating preview image " << fn << "\n";
-        auto img = syn->generate_quasi_spectrogram(tuning, tuning_amount);
+        auto img = juce::Image(); //syn->generate_quasi_spectrogram(tuning, tuning_amount);
         juce::PNGImageFormat format;
         juce::File outfile(fn);
         outfile.deleteFile();
@@ -951,57 +1026,8 @@ inline void test_vcv_wavetable()
     writer->appendFrames(buf.getView());
 }
 
-struct GrayImage
-{
-    uint32_t width = 0;
-    uint32_t height = 0;
-    std::vector<uint16_t> pixels;
-
-    uint16_t pixel(uint32_t x, uint32_t y) const { return pixels[y * width + x]; }
-
-    float normalized(uint32_t x, uint32_t y) const { return pixel(x, y) / 65535.0f; }
-};
-
-bool load_png(const char *filename, GrayImage &result)
-{
-    png_image image{};
-    image.version = PNG_IMAGE_VERSION;
-
-    // Open PNG and read its header.
-    if (!png_image_begin_read_from_file(&image, filename))
-    {
-        std::cerr << "PNG error: " << image.message << '\n';
-        return false;
-    }
-
-    // Request 16-bit grayscale output.
-    image.format = PNG_FORMAT_LINEAR_Y;
-
-    result.width = image.width;
-    result.height = image.height;
-
-    result.pixels.resize(static_cast<size_t>(image.width) * image.height);
-
-    // Decode image into our buffer.
-    if (!png_image_finish_read(&image, nullptr, result.pixels.data(), 0, nullptr))
-    {
-        std::cerr << "PNG error: " << image.message << '\n';
-        png_image_free(&image);
-        return false;
-    }
-
-    png_image_free(&image);
-    return true;
-}
-
 int main(int argc, char **argv)
 {
-    GrayImage img;
-    if (load_png(R"(C:\develop\nephos\src\spectral\test_images\scores\img1.png)", img))
-    {
-        std::cout << "loaded image ok\n";
-    }
-    return 0;
     // test_ASR_envelop();
     // test_vcv_wavetable();
     // return 0;
