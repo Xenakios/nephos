@@ -18,72 +18,7 @@
 #include "vcv_wavetable/Wavetable.hpp"
 #include "C:/develop/nephos/libs/libpng/png.h"
 // #include "C:/develop/nephos/libs/libpng/pnglibconf.h"
-
-struct Gray16Image
-{
-    uint32_t width = 0;
-    uint32_t height = 0;
-    std::vector<uint16_t> pixels;
-    bool is_valid() const { return width > 0 && height > 0; }
-
-    // unsafe access, ensure yourself the coordinates are within the
-    // valid area!
-    uint16_t pixel(uint32_t x, uint32_t y) const { return pixels[y * width + x]; }
-    // allows negative coordinates
-    uint16_t pixel_safe_clamp(int32_t x, int32_t y) const
-    {
-        x = std::clamp(x, 0, (int)width - 1);
-        y = std::clamp(y, 0, (int)height - 1);
-        return pixels[y * width + x];
-    }
-    uint16_t pixel_safe_zero(uint32_t x, uint32_t y) const
-    {
-        if (x < width && y < height)
-            return pixels[y * width + x];
-        return 0;
-    }
-    float normalized(uint32_t x, uint32_t y) const { return pixel(x, y) / 65535.0f; }
-    float normalized_safe_zero(uint32_t x, uint32_t y) const
-    {
-        return pixel_safe_zero(x, y) / 65535.0f;
-    }
-    void fill_all(uint16_t pix)
-    {
-        for (uint32_t x = 0; x < width; ++x)
-        {
-            for (uint32_t y = 0; y < height; ++y)
-            {
-                pixels[y * width + x] = pix;
-            }
-        }
-    }
-    uint16_t max_value() const
-    {
-        uint16_t maxv = 0;
-        for (uint32_t x = 0; x < width; ++x)
-        {
-            for (uint32_t y = 0; y < height; ++y)
-            {
-                maxv = std::max(maxv, pixels[y * width + x]);
-            }
-        }
-        return maxv;
-    }
-    void normalize()
-    {
-        float maxv = max_value();
-        if (maxv > 0)
-        {
-            float scaler = 65535.0 / maxv;
-            for (uint32_t y = 0; y < height; ++y)
-                for (uint32_t x = 0; x < width; ++x)
-                {
-
-                    pixels[y * width + x] *= scaler;
-                }
-        }
-    }
-};
+#include "synimage.h"
 
 bool load_png(std::string filename, Gray16Image &result)
 {
@@ -793,7 +728,7 @@ struct ImageSynth
         for (int i = 0; i < blocksize; ++i)
             for (int ch = 0; ch < num_out_chans; ++ch)
                 buffer[ch][i] = 0.0f;
-        const float attengain = 1.0 / 2.0;
+        const float attengain = 1.0;
         for (int j = 0; j < oscillators.size(); ++j)
         {
             if (!oscillators[j].rendered_silence)
