@@ -60,7 +60,7 @@ struct Wavetable
         loading = true;
 
         // HACK Sleep 100us so DSP thread is likely to finish processing before we resize the vector
-        std::this_thread::sleep_for(std::chrono::duration<double>(100e-6));
+        // std::this_thread::sleep_for(std::chrono::duration<double>(100e-6));
         samples.resize(waveLen * 4);
 
         // Sine
@@ -168,7 +168,7 @@ struct Wavetable
         delete[] inF;
         delete[] outF;
     }
-    void load_wt(std::string path)
+    std::string load_wt(std::string path)
     {
         try
         {
@@ -186,7 +186,7 @@ struct Wavetable
             uint16_t flags = 0;
             infile.read((char *)&flags, 2);
             if (flags != 4)
-                throw std::runtime_error("wrong wt sample type");
+                return fmt::format("incompatible .wt flags {}", flags);
             // std::cout << flags << "\n";
             size_t count = numframes * framelen;
             samples.clear();
@@ -201,12 +201,16 @@ struct Wavetable
                 maxval = std::max(maxval, samples[i]);
             }
             std::cout << ".wt file max sample value " << maxval << "\n";
+            float scaler = 0.99 / maxval;
+            for (auto &e : samples)
+                e *= scaler;
             interpolate();
         }
         catch (std::exception &ex)
         {
-            std::cout << ex.what() << "\n";
+            return ex.what();
         }
+        return "";
     }
     void load(std::string path)
     {

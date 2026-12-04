@@ -615,6 +615,7 @@ struct ImageSynth
     float azimuth_offset = 0.0;
     xenakios::Envelope y_to_pitch_map;
     xenakios::Envelope y_to_volume_map;
+    std::string wavetablepath;
     void prepare(double sample_rate, int a_ambisonics_order, double outduration,
                  Tunings::Tuning &tuning, double tuning_amount, double risetime, double falltime,
                  double oscmorph)
@@ -639,7 +640,21 @@ struct ImageSynth
 
         wt.setQuality(8);
         wt.reset();
-        wt.load_wt(R"(C:\ProgramData\Surge XT\wavetables\Waldorf\Tubular.wt)");
+        if (!wavetablepath.empty())
+        {
+            auto err = wt.load_wt(wavetablepath);
+            if (!err.empty())
+            {
+                std::cout << fmt::format("error loading wavetable file {}, using default "
+                                         "wavetable with basic waveforms\n",
+                                         wavetablepath);
+            }
+            else
+                std::cout << "using wavetable " << wavetablepath << "\n";
+        }
+        else
+            std::cout << "no wavetable path given, using default wavetable with basic waveforms\n";
+
         // wt.load(R"(C:\ProgramData\Surge XT\wavetables\Basic\Sine Octaves HQ.wav)");
         std::cout << "wavetable has " << wt.getWaveCount() << " waves\n";
 
@@ -856,6 +871,7 @@ inline void render_image_synth(choc::value::ValueView state)
     std::string azi_image = state["azimuth_image"].getWithDefault("");
     std::string elev_image = state["elevation_image"].getWithDefault("");
     std::string owave_image = state["oscwave_image"].getWithDefault("");
+    std::string wtpath = state["wavetable_file"].getWithDefault("");
     double risetime = std::clamp(state["envelope_attack"].getWithDefault(0.01), 0.001, 1.0);
     double falltime = std::clamp(state["envelope_release"].getWithDefault(0.01), 0.001, 1.0);
     double tuning_amount = std::clamp(state["tuning_amount"].getWithDefault(0.00), 0.0, 1.0);
@@ -863,6 +879,7 @@ inline void render_image_synth(choc::value::ValueView state)
     double azi_offset = state["azimuth_offset_degrees"].getWithDefault(0.0);
 
     auto syn = std::make_unique<ImageSynth>();
+    syn->wavetablepath = wtpath;
     syn->fm_amount = state["fm_amount"].getWithDefault(0.0);
     syn->fm_frequency = state["fm_frequency"].getWithDefault(1.0);
     syn->center_frequency = std::clamp(
