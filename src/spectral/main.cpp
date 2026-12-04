@@ -137,7 +137,7 @@ template <size_t BLOCKSIZE> struct ASREnvelope
     sst::basic_blocks::dsp::OnePoleLag<float, true> sus_gainlag;
     void reset(float samplerate, float attack_seconds, float release_seconds)
     {
-        sus_gainlag.setRateInMilliseconds(50.0, samplerate, 1.0);
+        sus_gainlag.setRateInMilliseconds(20.0, samplerate, 1.0);
         sus_gainlag.snapTo(1.0f);
         attack = attack_seconds;
         release = release_seconds;
@@ -266,10 +266,19 @@ struct WaveTableOscillator
         waveposlag.setRateInMilliseconds(10.0, sr, 1.0 / 1.0);
         waveposlag.snapTo(0.0f);
     }
-
+    bool exp_fm = false;
     float step(float fm_input)
     {
-        float fm_freq = freq + 256.0f * fm_amount * fm_input;
+        float fm_freq = freq;
+        if (exp_fm)
+        {
+            fm_freq = freq * exp2_taylor5(fm_amount * fm_input);
+        }
+        else
+        {
+            fm_freq = freq + 256.0f * fm_amount * fm_input;
+        }
+
         fm_freq = std::min<float>(fm_freq, sr / 2.0f);
         float phase = phase_;
         // Delta phase can be negative
@@ -399,10 +408,9 @@ template <typename T = float> struct TSlewLimiter
 struct ImageSynth
 {
     static constexpr size_t blocksize = 128;
-    struct Oscillator
+    struct Voice
     {
         WaveTableOscillator wtosc;
-        sst::basic_blocks::dsp::EBTriToSaw<> ebosc;
         double samplerate = 0.0;
         float outgain = 0.0f;
         bool active = false;
@@ -411,19 +419,14 @@ struct ImageSynth
         alignas(16) float ambicoeffs[64] = {0.0f};
         alignas(32) float output_buffer[blocksize * 65] = {0.0f};
         float *fm_input_buffer = nullptr;
+        bool exp_fm = false;
         bool rendered_silence = false;
-        // SplitOnePoleFilter<float> gainfilter;
         ASREnvelope<blocksize> asr_env;
 
         void reset(double sr, double frequency_hz, double ogain, double initphase, double risetime,
                    double falltime, double oscmorph, double fm_amount)
         {
             samplerate = sr;
-            ebosc.setSampleRate(sr);
-            ebosc.setInitialPhase(initphase);
-            ebosc.setFrequency(frequency_hz);
-            ebosc.setWidth(std::clamp(oscmorph, -1.0, 1.0));
-
             wtosc.setFrequency(frequency_hz);
             wtosc.fm_amount = fm_amount;
             wtosc.setSampleRate(samplerate);
@@ -433,12 +436,12 @@ struct ImageSynth
             // gainfilter.setRiseFall(sr, risetime, falltime);
             asr_env.reset(sr, risetime, falltime);
         }
-        template <int OSCTYPE> void process_block_to_owned_buffer(float gain, float oscmorph)
+        void process_block_to_owned_buffer(float gain, float oscmorph)
         {
-            process_block<OSCTYPE>(output_buffer, gain, oscmorph);
+            process_block(output_buffer, gain, oscmorph);
         }
         const float cut_th = xenakios::decibelsToGain(-72.0);
-        template <int OSCTYPE>
+
         void process_block(float *__restrict buffer, float gain, float oscmorph)
         {
             rendered_silence = true;
@@ -463,17 +466,12 @@ struct ImageSynth
             if (asr_env.cur_state != ASREnvelope<blocksize>::S_IDLE)
             {
                 rendered_silence = false;
+                wtosc.exp_fm = exp_fm;
                 for (int i = 0; i < blocksize; ++i)
                 {
                     float envgain = asr_env.outputblock[i];
                     float s = 0.0f;
-                    if constexpr (OSCTYPE == 0)
-                        s = ebosc.step() * envgain;
-                    else
-                    {
-                        s = wtosc.step(fm_input_buffer[i]) * envgain;
-                    }
-
+                    s = wtosc.step(fm_input_buffer[i]) * envgain;
                     buffer[i] = s;
                 }
             }
@@ -484,7 +482,7 @@ struct ImageSynth
         }
     };
     static constexpr size_t num_oscillators = 1024;
-    std::array<Oscillator, num_oscillators> oscillators;
+    std::array<Voice, num_oscillators> oscillators;
     Wavetable wt;
     sst::basic_blocks::dsp::EBApproxSin<> fm_osc;
     int num_active_oscillators = 0;
@@ -608,6 +606,7 @@ struct ImageSynth
     double min_pitch_semitones = -36.0;
     double max_pitch_semitones = 60.0f;
     double phase_randomization = 1.0;
+    bool exp_fm = false;
     double fm_amount = 0.0;
     double fm_frequency = 1.0;
     int ambisonics_order = 0;
@@ -693,6 +692,7 @@ struct ImageSynth
 
             double gain = xenakios::decibelsToGain(gaindb);
             oscillators[i].wtosc.wavetable = &wt;
+            oscillators[i].exp_fm = exp_fm;
             oscillators[i].reset(samplerate, hz, gain, phasedist(rng) * phase_randomization,
                                  risetime, falltime, oscmorph, fm_amount);
         }
@@ -722,7 +722,7 @@ struct ImageSynth
                 float oscmorph = oscwave_image.normalized_safe_zero(imgcolumn, j);
                 oscmorph = oscmorph;
                 oscillators[j].fm_input_buffer = fmbuf;
-                oscillators[j].process_block_to_owned_buffer<1>(gain, oscmorph);
+                oscillators[j].process_block_to_owned_buffer(gain, oscmorph);
                 if (!oscillators[j].rendered_silence)
                 {
                     ++oscsused;
@@ -880,6 +880,7 @@ inline void render_image_synth(choc::value::ValueView state)
 
     auto syn = std::make_unique<ImageSynth>();
     syn->wavetablepath = wtpath;
+    syn->exp_fm = state["exponential_fm"].getWithDefault(false);
     syn->fm_amount = state["fm_amount"].getWithDefault(0.0);
     syn->fm_frequency = state["fm_frequency"].getWithDefault(1.0);
     syn->center_frequency = std::clamp(

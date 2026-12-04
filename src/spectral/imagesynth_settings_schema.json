@@ -70,6 +70,9 @@
       "exclusiveMinimum": 0,
       "description": "Frequency in Hz for pitch 0 (Middle C)"
     },
+    "exponential_fm": {
+      "type": "boolean"
+    },
     "fm_frequency": {
       "type": "number"
     },
