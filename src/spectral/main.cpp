@@ -16,8 +16,6 @@
 #include "sst/basic-blocks/dsp/EllipticBlepOscillators.h"
 #include "vcv_wavetable/minblep.hpp"
 #include "vcv_wavetable/Wavetable.hpp"
-
-// #include "C:/develop/nephos/libs/libpng/pnglibconf.h"
 #include "synimage.h"
 
 template <size_t BLOCKSIZE> struct ASREnvelope
@@ -326,7 +324,7 @@ struct ImageSynth
         ASREnvelope<blocksize> asr_env;
 
         void reset(double sr, double frequency_hz, double ogain, double initphase, double risetime,
-                   double falltime, double oscmorph, double fm_amount)
+                   double falltime, double fm_amount)
         {
             samplerate = sr;
             wtosc.setFrequency(frequency_hz);
@@ -518,8 +516,7 @@ struct ImageSynth
     xenakios::Envelope y_to_volume_map;
     std::string wavetablepath;
     void prepare(double sample_rate, int a_ambisonics_order, double outduration,
-                 Tunings::Tuning &tuning, double tuning_amount, double risetime, double falltime,
-                 double oscmorph)
+                 Tunings::Tuning &tuning, double tuning_amount, double risetime, double falltime)
     {
         fm_osc.setSampleRate(sample_rate);
         fm_osc.setFrequency(fm_frequency);
@@ -596,7 +593,7 @@ struct ImageSynth
             oscillators[i].wtosc.wavetable = &wt;
             oscillators[i].exp_fm = exp_fm;
             oscillators[i].reset(samplerate, hz, gain, phasedist(rng) * phase_randomization,
-                                 risetime, falltime, oscmorph, fm_amount);
+                                 risetime, falltime, fm_amount);
         }
         // std::cout << "\n";
     }
@@ -777,7 +774,7 @@ inline void render_image_synth(choc::value::ValueView state)
     double risetime = std::clamp(state["envelope_attack"].getWithDefault(0.01), 0.001, 1.0);
     double falltime = std::clamp(state["envelope_release"].getWithDefault(0.01), 0.001, 1.0);
     double tuning_amount = std::clamp(state["tuning_amount"].getWithDefault(0.00), 0.0, 1.0);
-    double oscmorph = std::clamp(state["oscillator_morph"].getWithDefault(0.5), 0.0, 1.0);
+
     double azi_offset = state["azimuth_offset_degrees"].getWithDefault(0.0);
 
     auto syn = std::make_unique<ImageSynth>();
@@ -833,7 +830,7 @@ inline void render_image_synth(choc::value::ValueView state)
     syn->load_image_from_file(azi_image, ImageSynth::IT_AZIMUTH);
     syn->load_image_from_file(elev_image, ImageSynth::IT_ELEVATION);
     syn->load_image_from_file(owave_image, ImageSynth::IT_OSCWAVE);
-    syn->prepare(sr, amborder, outlenseconds, tuning, tuning_amount, risetime, falltime, oscmorph);
+    syn->prepare(sr, amborder, outlenseconds, tuning, tuning_amount, risetime, falltime);
     if (state.hasObjectMember("output_spectrogram_filename"))
     {
         /*

@@ -26,8 +26,8 @@
     },
     "ambisonics_order": {
       "type": "integer",
-      "minimum": 0,
-      "maximum": 7
+      "minimum": 1,
+      "maximum": 5
     },
     "azimuth_offset_degrees": {
       "type": "number"
@@ -108,11 +108,6 @@
       "minimum": 0,
       "maximum": 1
     },
-    "oscillator_morph": {
-      "type": "number",
-      "minimum": 0,
-      "maximum": 1
-    },
     "y_to_pitch_mapping": {
       "$ref": "#/$defs/mappingCurve"
     },
@@ -138,7 +133,6 @@
     "envelope_attack",
     "envelope_release",
     "phase_randomization",
-    "oscillator_morph",
     "y_to_pitch_mapping",
     "y_to_volume_mapping"
   ],

@@ -21,7 +21,6 @@
     "envelope_attack": 0.05,
     "envelope_release": 0.1,
     "phase_randomization": 0.9,
-    "oscillator_morph": 0.5,
     "y_to_pitch_mapping": [
         {
             "x": 0.0,
