@@ -16,42 +16,9 @@
 #include "sst/basic-blocks/dsp/EllipticBlepOscillators.h"
 #include "vcv_wavetable/minblep.hpp"
 #include "vcv_wavetable/Wavetable.hpp"
-#include "C:/develop/nephos/libs/libpng/png.h"
+
 // #include "C:/develop/nephos/libs/libpng/pnglibconf.h"
 #include "synimage.h"
-
-bool load_png(std::string filename, Gray16Image &result)
-{
-    png_image image{};
-    image.version = PNG_IMAGE_VERSION;
-
-    // Open PNG and read its header.
-    if (!png_image_begin_read_from_file(&image, filename.c_str()))
-    {
-        std::cerr << "PNG error: " << image.message << '\n';
-        return false;
-    }
-    // std::cout << fmt::format("format before read {}\n", image.format);
-    // Request 16-bit grayscale output.
-    image.format = PNG_FORMAT_LINEAR_Y;
-
-    result.width = image.width;
-    result.height = image.height;
-
-    result.pixels.resize(static_cast<size_t>(image.width) * image.height);
-
-    // Decode image into our buffer.
-    if (!png_image_finish_read(&image, nullptr, result.pixels.data(), 0, nullptr))
-    {
-        std::cerr << "PNG error: " << image.message << '\n';
-        png_image_free(&image);
-        return false;
-    }
-
-    // std::cout << fmt::format("format after read {}\n", image.format);
-    png_image_free(&image);
-    return true;
-}
 
 template <size_t BLOCKSIZE> struct ASREnvelope
 {
