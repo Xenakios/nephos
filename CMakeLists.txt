@@ -31,6 +31,7 @@ include_directories(
     libs/airwindows_limited/plugins
     libs/signalsmith-stretch
     libs/signalsmith-linear/include
+    libs/libpng
 )
 
 add_subdirectory(libs/fmt)

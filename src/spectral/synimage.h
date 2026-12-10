@@ -1,5 +1,5 @@
 #pragma once
-#include "C:/develop/nephos/libs/libpng/png.h"
+#include "png.h"
 
 struct Gray16Image
 {
