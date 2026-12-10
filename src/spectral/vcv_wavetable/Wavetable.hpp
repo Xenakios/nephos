@@ -241,25 +241,45 @@ struct Wavetable
             // std::cout << numframes << "\n";
             uint16_t flags = 0;
             infile.read((char *)&flags, 2);
-            if (flags != 4)
+            if (!(flags == 4 || flags == 0))
                 return fmt::format("incompatible .wt flags {}", flags);
             // std::cout << flags << "\n";
             size_t count = numframes * framelen;
             samples.clear();
             samples.resize(count);
             float maxval = 0.0;
-            for (size_t i = 0; i < count; ++i)
+            if (flags == 4)
             {
-                uint16_t raw = 0;
-                infile.read((char *)&raw, 2);
-                int16_t value = std::bit_cast<int16_t>(raw);
-                samples[i] = float(value) / 32768.0f;
-                maxval = std::max(maxval, samples[i]);
+                for (size_t i = 0; i < count; ++i)
+                {
+                    uint16_t raw = 0;
+                    infile.read((char *)&raw, 2);
+                    int16_t value = std::bit_cast<int16_t>(raw);
+                    samples[i] = float(value) / 32768.0f;
+                    maxval = std::max(maxval, std::abs(samples[i]));
+                }
             }
-            std::cout << ".wt file max sample value " << maxval << "\n";
-            float scaler = 0.99 / maxval;
-            for (auto &e : samples)
-                e *= scaler;
+            else if (flags == 0)
+            {
+                for (size_t i = 0; i < count; ++i)
+                {
+                    float raw = 0.0f;
+                    infile.read((char *)&raw, 4);
+                    // float value = std::bit_cast<float>(raw);
+                    assert(raw >= -1.0f && raw <= 1.0f);
+                    assert(!isnan(raw));
+                    samples[i] = raw;
+                    maxval = std::max(maxval, std::abs(samples[i]));
+                }
+            }
+            // std::cout << ".wt file max sample value " << maxval << "\n";
+            if (maxval > 0.0f)
+            {
+                float scaler = 0.99 / maxval;
+                for (auto &e : samples)
+                    e *= scaler;
+            }
+
             interpolate();
         }
         catch (std::exception &ex)

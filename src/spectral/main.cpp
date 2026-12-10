@@ -1020,10 +1020,34 @@ inline void test_read_wt()
     }
 }
 
+inline void scan_wt_files()
+{
+    std::filesystem::recursive_directory_iterator it{
+        R"(C:\ProgramData\Surge XT\wavetables_3rdparty)"};
+    Wavetable wt;
+    int totalcount = 0;
+    int invalidcount = 0;
+    for (auto &f : it)
+    {
+        if (f.is_regular_file() && f.path().extension() == ".wt")
+        {
+            ++totalcount;
+            auto err = wt.load_wt(f.path().string());
+            if (!err.empty())
+            {
+                ++invalidcount;
+                std::cout << err << " : " << f.path() << "\n";
+            }
+        }
+    }
+    std::cout << totalcount << " .wt files total, " << invalidcount << " incompatible ones\n";
+}
+
 int main(int argc, char **argv)
 {
+    scan_wt_files();
     // test_read_wt();
-    // return 0;
+    return 0;
     //  test_ASR_envelop();
     //  test_vcv_wavetable();
     //  return 0;
