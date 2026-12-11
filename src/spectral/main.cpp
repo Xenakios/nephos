@@ -1023,7 +1023,7 @@ inline void test_read_wt()
 inline void scan_wt_files()
 {
     std::filesystem::recursive_directory_iterator it{
-        R"(C:\ProgramData\Surge XT\wavetables_3rdparty)"};
+        R"(C:\ProgramData\Surge XT\wavetables)"};
     Wavetable wt;
     int totalcount = 0;
     int invalidcount = 0;
@@ -1045,9 +1045,9 @@ inline void scan_wt_files()
 
 int main(int argc, char **argv)
 {
-    scan_wt_files();
+    // scan_wt_files();
     // test_read_wt();
-    return 0;
+    // return 0;
     //  test_ASR_envelop();
     //  test_vcv_wavetable();
     //  return 0;
@@ -1057,8 +1057,12 @@ int main(int argc, char **argv)
         // std::string foo;
         // std::cin >> foo;
         return 0;
+    } else 
+    {
+        std::cout << "too few arguments, json configuration file must be provided\n";
+        return 1;
     }
-
+    return 0;
     // test_juce_file_native_handle();
     // test_spectral_descriptors();
 }

@@ -103,22 +103,22 @@ add_executable(NephosCLI
     src/octoshifter/modcurves.cpp
 )
 
-add_executable(SpectralTesting)
+add_executable(ImageSynth)
 
-target_sources(SpectralTesting
+target_sources(ImageSynth
     PRIVATE
         src/spectral/main.cpp
         src/spectral/vcv_wavetable/pffft.c
         )
     
-target_compile_definitions(SpectralTesting
+target_compile_definitions(ImageSynth
 PRIVATE
     _USE_MATH_DEFINES=1
     )    
     
-target_compile_options(SpectralTesting PRIVATE -mavx2 -mfma -Rpass=loop-vectorize -Rpass-missed=loop-vectorize)
+target_compile_options(ImageSynth PRIVATE -mavx2 -mfma -Rpass=loop-vectorize -Rpass-missed=loop-vectorize)
 
-target_link_libraries(SpectralTesting
+target_link_libraries(ImageSynth
     PRIVATE
         fmt
         libs/zlib/zs

@@ -275,7 +275,7 @@ struct Wavetable
             // std::cout << ".wt file max sample value " << maxval << "\n";
             if (maxval > 0.0f)
             {
-                float scaler = 0.99 / maxval;
+                float scaler = 0.99f / maxval;
                 for (auto &e : samples)
                     e *= scaler;
             }
