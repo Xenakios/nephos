@@ -512,6 +512,7 @@ struct ImageSynth
     int ambisonics_order = 0;
     int num_out_chans = 0;
     float azimuth_offset = 0.0;
+    float azi_scaling = 1.0f;
     xenakios::Envelope y_to_pitch_map;
     xenakios::Envelope y_to_volume_map;
     std::string wavetablepath;
@@ -626,7 +627,7 @@ struct ImageSynth
                 {
                     ++oscsused;
                     ++nonsilentvoiceblocks;
-                    float azimuth = azimuth_image.normalized_safe_zero(imgcolumn, j);
+                    float azimuth = azimuth_image.normalized_safe_zero(imgcolumn, j) * azi_scaling;
                     azimuth = xenakios::mapvalue<float>(azimuth, 0.0f, 1.0f, -180.0f, 180.0f);
                     azimuth = wrap_value_no_loop(-180.0f, azimuth + azimuth_offset, 180.0f);
                     azimuth = degreesToRadians(azimuth);
@@ -778,6 +779,7 @@ inline void render_image_synth(choc::value::ValueView state)
     double azi_offset = state["azimuth_offset_degrees"].getWithDefault(0.0);
 
     auto syn = std::make_unique<ImageSynth>();
+    syn->azi_scaling = state["azimuth_scaling"].getWithDefault(1.0);
     syn->wavetablepath = wtpath;
     syn->exp_fm = state["exponential_fm"].getWithDefault(false);
     syn->fm_amount = state["fm_amount"].getWithDefault(0.0);
@@ -897,7 +899,7 @@ inline void render_image_synth_json_settings(std::string jsonpath)
     }
     catch (std::exception &e)
     {
-        std::cout << e.what() << "\n";
+        std::cout << "error: " << e.what() << "\n";
     }
 }
 
