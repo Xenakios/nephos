@@ -947,8 +947,17 @@ inline void test_ASR_envelop()
 
 inline void test_vcv_wavetable()
 {
+    sst::basic_blocks::dsp::EBApproxSin<> sinosc;
+    Wavetable wt;
+    wt.setQuality(8);
+    wt.load_wt(R"(C:\ProgramData\Surge XT\wavetables_3rdparty\Layzer\Morphs\Morph 16.wt)");
+
     WaveTableOscillator osc;
+
+    osc.wavetable = &wt;
     float sr = 44100.0;
+    sinosc.setSampleRate(sr);
+    sinosc.setFrequency(16.0);
     osc.setSampleRate(sr);
 
     choc::audio::AudioFileProperties props;
@@ -956,8 +965,8 @@ inline void test_vcv_wavetable()
     props.numChannels = 1;
     props.sampleRate = sr;
     choc::audio::WAVAudioFileFormat<true> wavformat;
-    auto writer = wavformat.createWriter(
-        R"(C:\develop\nephos\build\SpectralTesting_artefacts\Release\wt_test01.wav)", props);
+    auto writer = wavformat.createWriter(R"(C:\develop\nephos\build\wt_test03.wav)", props);
+    osc.exp_fm = true;
     float outlenseconds = 30.0;
     unsigned int outlen = sr * outlenseconds;
     choc::buffer::ChannelArrayBuffer<float> buf(1, outlen);
@@ -969,9 +978,15 @@ inline void test_vcv_wavetable()
     wave_env.addPoint({10.0, 0.0});
     wave_env.addPoint({30.0, 1.0});
     xenakios::Envelope pitch_env;
-    pitch_env.addPoint({0.0, 0.0});
-    pitch_env.addPoint({20.0, -36.0});
-    pitch_env.addPoint({22.0, 0.0});
+    pitch_env.addPoint({0.0, -24.0});
+    pitch_env.addPoint({15.0, 24.0});
+    pitch_env.addPoint({25.0, 23.0});
+    pitch_env.addPoint({30.0, -24.0});
+    // pitch_env.addPoint({22.0, 0.0});
+    xenakios::Envelope fmamtenv;
+    fmamtenv.addPoint({0.0, 0.1});
+    fmamtenv.addPoint({15.0, 0.1});
+    fmamtenv.addPoint({30.0, 0.5});
     auto start = std::chrono::high_resolution_clock::now();
     for (int i = 0; i < outlen; ++i)
     {
@@ -980,9 +995,11 @@ inline void test_vcv_wavetable()
             float tpos = i / sr;
             osc.waveposlag.setTarget(wave_env.getValueAtPosition(tpos));
             float pitch = pitch_env.getValueAtPosition(tpos);
-            osc.setFrequency(261.0 * std::pow(2.0, 1.0 / 12 * pitch));
+            osc.setFrequency(ImageSynth::default_middlec_hz * std::pow(2.0, 1.0 / 12 * pitch));
+            osc.fm_amount = fmamtenv.getValueAtPosition(tpos);
         }
-        buf.getSample(0, i) = osc.step(0.0f) * 0.5;
+        float fmsig = sinosc.step();
+        buf.getSample(0, i) = osc.step(fmsig) * 0.75;
     }
     auto end = std::chrono::high_resolution_clock::now();
     auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
@@ -1022,8 +1039,7 @@ inline void test_read_wt()
 
 inline void scan_wt_files()
 {
-    std::filesystem::recursive_directory_iterator it{
-        R"(C:\ProgramData\Surge XT\wavetables)"};
+    std::filesystem::recursive_directory_iterator it{R"(C:\ProgramData\Surge XT)"};
     Wavetable wt;
     int totalcount = 0;
     int invalidcount = 0;
@@ -1036,11 +1052,16 @@ inline void scan_wt_files()
             if (!err.empty())
             {
                 ++invalidcount;
-                std::cout << err << " : " << f.path() << "\n";
+                // std::cout << err << " : " << f.path() << "\n";
+            }
+            else
+            {
+                std::cout << fmt::format("{},{},{}\n", f.path().string(), wt.getWaveCount(),
+                                         wt.waveLen);
             }
         }
     }
-    std::cout << totalcount << " .wt files total, " << invalidcount << " incompatible ones\n";
+    // std::cout << totalcount << " .wt files total, " << invalidcount << " incompatible ones\n";
 }
 
 int main(int argc, char **argv)
@@ -1048,16 +1069,17 @@ int main(int argc, char **argv)
     // scan_wt_files();
     // test_read_wt();
     // return 0;
-    //  test_ASR_envelop();
-    //  test_vcv_wavetable();
-    //  return 0;
+    // test_ASR_envelop();
+    test_vcv_wavetable();
+    return 0;
     if (argc >= 2)
     {
         render_image_synth_json_settings(argv[1]);
         // std::string foo;
         // std::cin >> foo;
         return 0;
-    } else 
+    }
+    else
     {
         std::cout << "too few arguments, json configuration file must be provided\n";
         return 1;

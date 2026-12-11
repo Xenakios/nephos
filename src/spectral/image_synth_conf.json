@@ -3,7 +3,7 @@
     "samplerate": 44100,
     "ambisonics_order": 3,
     "azimuth_offset_degrees": 180.0,
-    "output_filename": "C:\\develop\\nephos\\Assets\\imagesynth\\test_images\\composition_idea\\fm_testing_02d.wav",
+    "output_filename": "C:\\develop\\nephos\\Assets\\imagesynth\\test_images\\composition_idea\\fm_testing_02e.wav",
     "output_spectrogram_filename": "C:\\develop\\nephos\\Assets\\imagesynth\\test_images\\koe.png",
     "volume_image": "C:\\develop\\nephos\\Assets\\imagesynth\\test_images\\scores\\fm_test_01.png",
     "azimuth_image": "C:\\develop\\nephos\\Assets\\imagesynth\\test_images\\gradients_fills\\azimuth_test_05.png",
