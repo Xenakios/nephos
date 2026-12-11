@@ -957,7 +957,7 @@ inline void test_vcv_wavetable()
     osc.wavetable = &wt;
     float sr = 44100.0;
     sinosc.setSampleRate(sr);
-    sinosc.setFrequency(16.0);
+    sinosc.setFrequency(4.0);
     osc.setSampleRate(sr);
 
     choc::audio::AudioFileProperties props;
@@ -1070,8 +1070,8 @@ int main(int argc, char **argv)
     // test_read_wt();
     // return 0;
     // test_ASR_envelop();
-    test_vcv_wavetable();
-    return 0;
+    // test_vcv_wavetable();
+    // return 0;
     if (argc >= 2)
     {
         render_image_synth_json_settings(argv[1]);
