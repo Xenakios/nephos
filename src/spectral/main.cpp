@@ -170,10 +170,44 @@ struct WaveTableOscillator
         freqlag.snapTo(1.0);
     }
     bool exp_fm = false;
+    template <size_t BlockSize>
+    void process_block(float *__restrict outputblock, float *__restrict fm_input,
+                       float *__restrict sync_input)
+    {
+        int waveCount = wavetable->getWaveCount();
+        for (size_t i = 0; i < BlockSize; ++i)
+        {
+            float fm_freq = freq;
+            if (exp_fm)
+            {
+                fm_freq = freq * exp2_taylor5(fm_amount * fm_input[i]);
+            }
+            else
+            {
+                fm_freq = freq + 256.0f * fm_amount * fm_input[i];
+            }
+            // don't go over Nyquist
+            fm_freq = std::min<float>(fm_freq, sr / 2.0f);
+            float phase = phase_;
+            // Delta phase can be negative
+            float deltaPhase = fm_freq * invsr * 1.0f;
+            phase += deltaPhase;
+            // Wrap phase
+            phase -= std::floor(phase);
+            phase_ = phase;
+            float index = phase * wavetable->waveLen * wavetable->quality;
+            float octave = std::log2(sr / 2 / fm_freq);
+            // Get wavetable position, scaled from 0 to (waveCount - 1)
+            float pos = waveposlag.getValue();
+            waveposlag.process();
+            pos = std::clamp(pos, 0.0f, 1.0f);
+            pos *= (waveCount - 1);
+            outputblock[i] = getWave(index, pos, octave);
+        }
+    }
     template <bool UseMinBLEP> float step(float fm_input, float sync_input)
     {
         float fm_freq = freq;
-        // freqlag.process();
         if (exp_fm)
         {
             fm_freq = freq * exp2_taylor5(fm_amount * fm_input);
@@ -979,19 +1013,25 @@ template <bool UseMinBlep> inline void test_vcv_wavetable()
     auto writer = wavformat.createWriter(outname, props);
 
     osc.exp_fm = true;
-    float outlenseconds = 10.0;
+    float outlenseconds = 20.0;
     unsigned int outlen = sr * outlenseconds;
-    choc::buffer::ChannelArrayBuffer<float> buf(1, outlen);
-    buf.clear();
+
     xenakios::Envelope wave_env;
-    wave_env.addPoint({0.0, 0.6666});
+    wave_env.addPoint({0.0, 1});
+    wave_env.addPoint({2.0, 1});
+    wave_env.addPoint({5.0, 0.666});
+    wave_env.addPoint({7.0, 0.666});
+    wave_env.addPoint({10.0, 0.0});
+    wave_env.addPoint({20.0, 1.0});
     // wave_env.addPoint({4.0, 1.0});
     // wave_env.addPoint({6.0, 1.0});
     // wave_env.addPoint({10.0, 0.0});
     // wave_env.addPoint({30.0, 1.0});
     xenakios::Envelope pitch_env;
-    pitch_env.addPoint({0.0, -48.0});
-    pitch_env.addPoint({10.0, 60.0});
+    pitch_env.addPoint({0.0, -24.0});
+    pitch_env.addPoint({5.0, -12.0});
+    pitch_env.addPoint({10.0, -24.0});
+    // pitch_env.addPoint({10.0, 60.0});
     // pitch_env.addPoint({25.0, 23.0});
     // pitch_env.addPoint({30.0, -24.0});
     //  pitch_env.addPoint({22.0, 0.0});
@@ -1002,27 +1042,36 @@ template <bool UseMinBlep> inline void test_vcv_wavetable()
     sst::basic_blocks::dsp::EBSaw<> syncsaw;
     syncsaw.setSampleRate(sr);
     syncsaw.setFrequency(256.0);
+    constexpr size_t blocksize = 64;
+    choc::buffer::ChannelArrayBuffer<float> buf(1, blocksize);
+    buf.clear();
+    float fmbuf[blocksize] = {0.0f};
+    float syncbuf[blocksize] = {0.0f};
     auto start = std::chrono::high_resolution_clock::now();
-    for (int i = 0; i < outlen; ++i)
+    int outpos = 0;
+    while (outpos < outlen)
     {
-        if (i % 64 == 0)
-        {
-            float tpos = i / sr;
-            osc.waveposlag.setTarget(wave_env.getValueAtPosition(tpos));
-            float pitch = pitch_env.getValueAtPosition(tpos);
-            osc.setFrequency(ImageSynth::default_middlec_hz * std::pow(2.0, 1.0 / 12 * pitch));
-            osc.fm_amount = fmamtenv.getValueAtPosition(tpos);
-        }
-        float fmsig = sinosc.step();
-        float syncsig = syncsaw.step();
-        buf.getSample(0, i) = osc.step<UseMinBlep>(fmsig, syncsig) * 0.75;
+        float tpos = outpos / sr;
+        osc.waveposlag.setTarget(wave_env.getValueAtPosition(tpos));
+        float pitch = pitch_env.getValueAtPosition(tpos);
+        osc.setFrequency(ImageSynth::default_middlec_hz * std::pow(2.0, 1.0 / 12 * pitch));
+        osc.fm_amount = fmamtenv.getValueAtPosition(tpos);
+
+        osc.process_block<blocksize>(buf.getView().getChannel(0).data.data, fmbuf, syncbuf);
+        choc::buffer::applyGain(buf, 0.75);
+        // buf.getSample(0, i) = osc.step<UseMinBlep>(fmsig, syncsig) * 0.75;
+
+        // float fmsig = sinosc.step();
+        // float syncsig = syncsaw.step();
+        writer->appendFrames(buf.getView());
+        outpos += blocksize;
     }
     auto end = std::chrono::high_resolution_clock::now();
     auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
     double rtratio = outlenseconds / (duration.count() / 1000000.0);
     std::cout << "render took " << duration.count() / 1000000.0 << " seconds, " << rtratio
               << "x realtime\n";
-    writer->appendFrames(buf.getView());
+    
 }
 
 inline void test_read_wt()
@@ -1087,7 +1136,7 @@ int main(int argc, char **argv)
     // return 0;
     // test_ASR_envelop();
     test_vcv_wavetable<false>();
-    test_vcv_wavetable<true>();
+    // test_vcv_wavetable<true>();
     return 0;
     if (argc >= 2)
     {
