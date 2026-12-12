@@ -110,6 +110,7 @@ struct WaveTableOscillator
     Wavetable *wavetable = nullptr;
     rack::dsp::MinBlepGenerator<16, 16, float> syncMinBlep;
     sst::basic_blocks::dsp::OnePoleLag<float, true> waveposlag;
+    sst::basic_blocks::dsp::OnePoleLag<float, true> freqlag;
     WaveTableOscillator() {}
     float getWave(float index, float pos, float octave)
     {
@@ -163,13 +164,16 @@ struct WaveTableOscillator
     {
         sr = hz;
         invsr = 1.0 / hz;
-        waveposlag.setRateInMilliseconds(10.0, sr, 1.0 / 1.0);
+        waveposlag.setRateInMilliseconds(10.0, sr, 1.0);
         waveposlag.snapTo(0.0f);
+        freqlag.setRateInMilliseconds(10.0, sr, 1.0);
+        freqlag.snapTo(1.0);
     }
     bool exp_fm = false;
-    float step(float fm_input)
+    template <bool UseMinBLEP> float step(float fm_input, float sync_input)
     {
         float fm_freq = freq;
+        // freqlag.process();
         if (exp_fm)
         {
             fm_freq = freq * exp2_taylor5(fm_amount * fm_input);
@@ -188,7 +192,7 @@ struct WaveTableOscillator
         phase -= std::floor(phase);
         phase_ = phase;
         float index = phase * wavetable->waveLen * wavetable->quality;
-        float octave = std::log2(invsr / 2 / fm_freq);
+        float octave = std::log2(sr / 2 / fm_freq);
         // Get wavetable position, scaled from 0 to (waveCount - 1)
         float pos = waveposlag.getValue();
         waveposlag.process();
@@ -201,8 +205,9 @@ struct WaveTableOscillator
 
         // Get wave output serially
         int ccs = 0; // std::min(4, channels - c);
-        float out = 0.f;
-        out = getWave(index, pos, octave);
+        float out = getWave(index, pos, octave);
+        if constexpr (UseMinBLEP)
+            out += syncMinBlep.process();
         return out;
     }
 };
@@ -371,7 +376,7 @@ struct ImageSynth
                 {
                     float envgain = asr_env.outputblock[i];
                     float s = 0.0f;
-                    s = wtosc.step(fm_input_buffer[i]) * envgain;
+                    s = wtosc.step<false>(fm_input_buffer[i], 0.0f) * envgain;
                     buffer[i] = s;
                 }
             }
@@ -947,12 +952,13 @@ inline void test_ASR_envelop()
     }
 }
 
-inline void test_vcv_wavetable()
+template <bool UseMinBlep> inline void test_vcv_wavetable()
 {
     sst::basic_blocks::dsp::EBApproxSin<> sinosc;
     Wavetable wt;
     wt.setQuality(8);
-    wt.load_wt(R"(C:\ProgramData\Surge XT\wavetables_3rdparty\Layzer\Morphs\Morph 16.wt)");
+    wt.reset();
+    // wt.load_wt(R"(C:\ProgramData\Surge XT\wavetables_3rdparty\Layzer\Morphs\Morph 16.wt)");
 
     WaveTableOscillator osc;
 
@@ -967,28 +973,35 @@ inline void test_vcv_wavetable()
     props.numChannels = 1;
     props.sampleRate = sr;
     choc::audio::WAVAudioFileFormat<true> wavformat;
-    auto writer = wavformat.createWriter(R"(C:\develop\nephos\build\wt_test03.wav)", props);
+    std::string outname = R"(C:\develop\nephos\build\wt_test04_withminblep.wav)";
+    if constexpr (!UseMinBlep)
+        outname = R"(C:\develop\nephos\build\wt_test04_nominblep.wav)";
+    auto writer = wavformat.createWriter(outname, props);
+
     osc.exp_fm = true;
-    float outlenseconds = 30.0;
+    float outlenseconds = 10.0;
     unsigned int outlen = sr * outlenseconds;
     choc::buffer::ChannelArrayBuffer<float> buf(1, outlen);
     buf.clear();
     xenakios::Envelope wave_env;
-    wave_env.addPoint({0.0, 0.0});
-    wave_env.addPoint({4.0, 1.0});
-    wave_env.addPoint({6.0, 1.0});
-    wave_env.addPoint({10.0, 0.0});
-    wave_env.addPoint({30.0, 1.0});
+    wave_env.addPoint({0.0, 0.6666});
+    // wave_env.addPoint({4.0, 1.0});
+    // wave_env.addPoint({6.0, 1.0});
+    // wave_env.addPoint({10.0, 0.0});
+    // wave_env.addPoint({30.0, 1.0});
     xenakios::Envelope pitch_env;
-    pitch_env.addPoint({0.0, -24.0});
-    pitch_env.addPoint({15.0, 24.0});
-    pitch_env.addPoint({25.0, 23.0});
-    pitch_env.addPoint({30.0, -24.0});
-    // pitch_env.addPoint({22.0, 0.0});
+    pitch_env.addPoint({0.0, -48.0});
+    pitch_env.addPoint({10.0, 60.0});
+    // pitch_env.addPoint({25.0, 23.0});
+    // pitch_env.addPoint({30.0, -24.0});
+    //  pitch_env.addPoint({22.0, 0.0});
     xenakios::Envelope fmamtenv;
-    fmamtenv.addPoint({0.0, 0.1});
-    fmamtenv.addPoint({15.0, 0.1});
-    fmamtenv.addPoint({30.0, 0.5});
+    fmamtenv.addPoint({0.0, 0.0});
+    // fmamtenv.addPoint({15.0, 0.1});
+    // fmamtenv.addPoint({30.0, 0.5});
+    sst::basic_blocks::dsp::EBSaw<> syncsaw;
+    syncsaw.setSampleRate(sr);
+    syncsaw.setFrequency(256.0);
     auto start = std::chrono::high_resolution_clock::now();
     for (int i = 0; i < outlen; ++i)
     {
@@ -1001,7 +1014,8 @@ inline void test_vcv_wavetable()
             osc.fm_amount = fmamtenv.getValueAtPosition(tpos);
         }
         float fmsig = sinosc.step();
-        buf.getSample(0, i) = osc.step(fmsig) * 0.75;
+        float syncsig = syncsaw.step();
+        buf.getSample(0, i) = osc.step<UseMinBlep>(fmsig, syncsig) * 0.75;
     }
     auto end = std::chrono::high_resolution_clock::now();
     auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
@@ -1072,8 +1086,9 @@ int main(int argc, char **argv)
     // test_read_wt();
     // return 0;
     // test_ASR_envelop();
-    // test_vcv_wavetable();
-    // return 0;
+    test_vcv_wavetable<false>();
+    test_vcv_wavetable<true>();
+    return 0;
     if (argc >= 2)
     {
         render_image_synth_json_settings(argv[1]);
