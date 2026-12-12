@@ -386,22 +386,9 @@ struct ImageSynth
             rendered_silence = true;
             float invsr = 1.0 / samplerate;
             int silence_counter = 0;
-            // ebosc.setWidth(oscmorph);
             wtosc.waveposlag.setTarget(oscmorph);
-
             float gate = gain > 0.0f;
-            // if (gate >= 0.5f && asr_env.cur_state == ASREnvelope<blocksize>::S_IDLE)
             asr_env.process_block(gate, gain);
-            /*
-                for (int i = 0; i < blocksize; ++i)
-            {
-                float smoothedgain = asr_env.outputblock[i];
-                if (smoothedgain < cut_th)
-                {
-                    ++silence_counter;
-                }
-            }
-                */
             if (asr_env.cur_state != ASREnvelope<blocksize>::S_IDLE)
             {
                 rendered_silence = false;
@@ -414,10 +401,7 @@ struct ImageSynth
                     buffer[i] = s;
                 }
             }
-            if (silence_counter == blocksize)
-            {
-                // rendered_silence = true;
-            }
+            
         }
     };
     static constexpr size_t num_oscillators = 1024;
@@ -650,7 +634,6 @@ struct ImageSynth
         alignas(32) float sumbuf[blocksize][64] = {0.0};
         int outdursamples = out_dur * samplerate;
         int imgcolumn = (double)volume_image.width / outdursamples * phase;
-        // imgcolumn = std::clamp(imgcolumn, 0, volume_image.getWidth() - 1);
         phase += blocksize;
         int oscsused = 0;
         std::for_each(
@@ -1031,6 +1014,8 @@ template <bool UseMinBlep> inline void test_vcv_wavetable()
     pitch_env.addPoint({0.0, -24.0});
     pitch_env.addPoint({5.0, -12.0});
     pitch_env.addPoint({10.0, -24.0});
+    pitch_env.addPoint({19.0, -24.0});
+    pitch_env.addPoint({20.0, 60.0});
     // pitch_env.addPoint({10.0, 60.0});
     // pitch_env.addPoint({25.0, 23.0});
     // pitch_env.addPoint({30.0, -24.0});
