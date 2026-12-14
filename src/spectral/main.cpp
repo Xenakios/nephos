@@ -401,7 +401,6 @@ struct ImageSynth
                     buffer[i] = s;
                 }
             }
-            
         }
     };
     static constexpr size_t num_oscillators = 1024;
@@ -564,15 +563,17 @@ struct ImageSynth
         wt.reset();
         if (!wavetablepath.empty())
         {
-            auto err = wt.load_wt(wavetablepath);
-            if (!err.empty())
+            try
+            {
+                wt.load_wt(wavetablepath);
+                std::cout << "using wavetable " << wavetablepath << "\n";
+            }
+            catch (std::exception &ex)
             {
                 std::cout << fmt::format("error loading wavetable file {}, using default "
                                          "wavetable with basic waveforms\n",
                                          wavetablepath);
             }
-            else
-                std::cout << "using wavetable " << wavetablepath << "\n";
         }
         else
             std::cout << "no wavetable path given, using default wavetable with basic waveforms\n";
@@ -642,7 +643,6 @@ struct ImageSynth
                 float gain = volume_image.normalized_safe_zero(imgcolumn, j);
                 gain = gain * gain;
                 float oscmorph = oscwave_image.normalized_safe_zero(imgcolumn, j);
-                oscmorph = oscmorph;
                 oscillators[j].fm_input_buffer = fmbuf;
                 oscillators[j].process_block_to_owned_buffer(gain, oscmorph);
                 if (!oscillators[j].rendered_silence)
@@ -974,8 +974,17 @@ template <bool UseMinBlep> inline void test_vcv_wavetable()
     sst::basic_blocks::dsp::EBApproxSin<> sinosc;
     Wavetable wt;
     wt.setQuality(8);
-    wt.reset();
-    // wt.load_wt(R"(C:\ProgramData\Surge XT\wavetables_3rdparty\Layzer\Morphs\Morph 16.wt)");
+
+    try
+    {
+        wt.load(R"(C:\ProgramData\Surge XT\wavetables_3rdparty\Layzer\Morphs\Morph 16.wt)");
+    }
+    catch (std::exception &ex)
+    {
+        std::cout << "error loading wavetable file: " << ex.what()
+                  << ", using default basic waveforms\n";
+        wt.reset();
+    }
 
     WaveTableOscillator osc;
 
@@ -1056,7 +1065,6 @@ template <bool UseMinBlep> inline void test_vcv_wavetable()
     double rtratio = outlenseconds / (duration.count() / 1000000.0);
     std::cout << "render took " << duration.count() / 1000000.0 << " seconds, " << rtratio
               << "x realtime\n";
-    
 }
 
 inline void test_read_wt()
@@ -1098,16 +1106,15 @@ inline void scan_wt_files()
         if (f.is_regular_file() && f.path().extension() == ".wt")
         {
             ++totalcount;
-            auto err = wt.load_wt(f.path().string());
-            if (!err.empty())
+            try
             {
-                ++invalidcount;
-                // std::cout << err << " : " << f.path() << "\n";
-            }
-            else
-            {
+                wt.load_wt(f.path().string());
                 std::cout << fmt::format("{},{},{}\n", f.path().string(), wt.getWaveCount(),
                                          wt.waveLen);
+            }
+            catch (std::exception &ex)
+            {
+                ++invalidcount;
             }
         }
     }

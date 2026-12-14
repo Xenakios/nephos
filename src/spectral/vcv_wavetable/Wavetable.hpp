@@ -224,104 +224,103 @@ struct Wavetable
         delete[] inF;
         delete[] outF;
     }
-    std::string load_wt(std::string path)
+    void load_wt(std::string path)
     {
-        try
-        {
-            std::ifstream infile(path, std::ios::binary);
-            uint8_t magic[5] = {0};
-            infile.read((char *)magic, 4);
-            // std::cout << magic << "\n";
-            uint32_t framelen = 0;
-            infile.read((char *)&framelen, 4);
-            // std::cout << framelen << "\n";
-            waveLen = framelen;
-            uint16_t numframes = 0;
-            infile.read((char *)&numframes, 2);
-            // std::cout << numframes << "\n";
-            uint16_t flags = 0;
-            infile.read((char *)&flags, 2);
-            if (!(flags == 4 || flags == 0))
-                return fmt::format("incompatible .wt flags {}", flags);
-            // std::cout << flags << "\n";
-            size_t count = numframes * framelen;
-            samples.clear();
-            samples.resize(count);
-            float maxval = 0.0;
-            if (flags == 4)
-            {
-                for (size_t i = 0; i < count; ++i)
-                {
-                    uint16_t raw = 0;
-                    infile.read((char *)&raw, 2);
-                    int16_t value = std::bit_cast<int16_t>(raw);
-                    samples[i] = float(value) / 32768.0f;
-                    maxval = std::max(maxval, std::abs(samples[i]));
-                }
-            }
-            else if (flags == 0)
-            {
-                for (size_t i = 0; i < count; ++i)
-                {
-                    float raw = 0.0f;
-                    infile.read((char *)&raw, 4);
-                    // float value = std::bit_cast<float>(raw);
-                    assert(raw >= -1.0f && raw <= 1.0f);
-                    assert(!isnan(raw));
-                    samples[i] = raw;
-                    maxval = std::max(maxval, std::abs(samples[i]));
-                }
-            }
-            // std::cout << ".wt file max sample value " << maxval << "\n";
-            if (maxval > 0.0f)
-            {
-                float scaler = 0.99f / maxval;
-                for (auto &e : samples)
-                    e *= scaler;
-            }
 
-            interpolate();
-        }
-        catch (std::exception &ex)
-        {
-            return ex.what();
-        }
-        return "";
-    }
-    void load(std::string path)
-    {
-        loading = true;
-        // HACK Sleep 100us so DSP thread is likely to finish processing before we resize the vector
-        // std::this_thread::sleep_for(std::chrono::duration<double>(100e-6));
-
-        // Load WAV
-        choc::audio::WAVAudioFileFormat<false> wavformat;
-        auto reader = wavformat.createReader(path);
-        assert(reader);
-        auto &props = reader->getProperties();
-        size_t len = props.numFrames * props.numChannels;
-        if (len == 0 || len >= (1 << 20))
-            return;
-
+        std::ifstream infile(path, std::ios::binary);
+        uint8_t magic[5] = {0};
+        infile.read((char *)magic, 4);
+        // std::cout << magic << "\n";
+        uint32_t framelen = 0;
+        infile.read((char *)&framelen, 4);
+        // std::cout << framelen << "\n";
+        waveLen = framelen;
+        uint16_t numframes = 0;
+        infile.read((char *)&numframes, 2);
+        // std::cout << numframes << "\n";
+        uint16_t flags = 0;
+        infile.read((char *)&flags, 2);
+        if (!(flags == 4 || flags == 0))
+            throw std::runtime_error(fmt::format("incompatible .wt flags {}", flags));
+        // std::cout << flags << "\n";
+        size_t count = numframes * framelen;
         samples.clear();
-        samples.resize(len);
-
-        // If sample rate is a power of 2, set waveLen to it.
-        if (((int)props.sampleRate & ((int)props.sampleRate - 1)) == 0)
-            waveLen = props.sampleRate;
-        float *pointers[1] = {samples.data()};
-        choc::buffer::ChannelArrayView<float> monoview{{pointers},
-                                                       {1, (unsigned int)props.numFrames}};
-        if (!reader->readFrames(0, monoview))
+        samples.resize(count);
+        float maxval = 0.0;
+        if (flags == 4)
         {
-            std::cout << "could not read wav file\n";
+            for (size_t i = 0; i < count; ++i)
+            {
+                uint16_t raw = 0;
+                infile.read((char *)&raw, 2);
+                int16_t value = std::bit_cast<int16_t>(raw);
+                samples[i] = float(value) / 32768.0f;
+                maxval = std::max(maxval, std::abs(samples[i]));
+            }
         }
-        // drwav_read_pcm_frames_f32(&wav, wav.totalPCMFrameCount, samples.data());
-        // drwav_uninit(&wav);
+        else if (flags == 0)
+        {
+            for (size_t i = 0; i < count; ++i)
+            {
+                float raw = 0.0f;
+                infile.read((char *)&raw, 4);
+                // float value = std::bit_cast<float>(raw);
+                assert(raw >= -1.0f && raw <= 1.0f);
+                assert(!isnan(raw));
+                samples[i] = raw;
+                maxval = std::max(maxval, std::abs(samples[i]));
+            }
+        }
+        // std::cout << ".wt file max sample value " << maxval << "\n";
+        if (maxval > 0.0f)
+        {
+            float scaler = 0.99f / maxval;
+            for (auto &e : samples)
+                e *= scaler;
+        }
 
         interpolate();
-        loading = false;
+    }
+    // attempts to load .wav or .wt files as wavetable
+    void load(std::string pathstr)
+    {
+        if (!std::filesystem::exists(pathstr))
+            throw std::runtime_error("file " + pathstr + " does not exist");
+        std::filesystem::path path{pathstr};
+        if (path.extension() == ".wt")
+        {
+            load_wt(pathstr);
+            return;
+        }
+        else if (path.extension() == ".wav")
+        {
+            // Load WAV
+            choc::audio::WAVAudioFileFormat<false> wavformat;
+            auto reader = wavformat.createReader(path);
+            assert(reader);
+            auto &props = reader->getProperties();
+            size_t len = props.numFrames * props.numChannels;
+            if (len == 0 || len >= (1 << 20))
+                return;
+
+            samples.clear();
+            samples.resize(len);
+
+            // If sample rate is a power of 2, set waveLen to it.
+            if (((int)props.sampleRate & ((int)props.sampleRate - 1)) == 0)
+                waveLen = props.sampleRate;
+            float *pointers[1] = {samples.data()};
+            choc::buffer::ChannelArrayView<float> monoview{{pointers},
+                                                           {1, (unsigned int)props.numFrames}};
+            if (!reader->readFrames(0, monoview))
+            {
+                throw std::runtime_error("could not read: " + pathstr);
+            }
+            interpolate();
+        }
+        else
+            throw std::runtime_error("unsupported file format " + path.extension().string());
     }
 };
 
-static Wavetable defaultWavetable;
+// static Wavetable defaultWavetable;
