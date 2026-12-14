@@ -977,7 +977,7 @@ template <bool UseMinBlep> inline void test_vcv_wavetable()
 
     try
     {
-        wt.load(R"(C:\ProgramData\Surge XT\wavetables_3rdparty\Layzer\Morphs\Morph 16.wt)");
+        wt.load(R"(C:\ProgramData\Surge XT\wavetables_3rdparty\Layzer\Morphs\Morph 6.wt)");
     }
     catch (std::exception &ex)
     {
@@ -991,7 +991,7 @@ template <bool UseMinBlep> inline void test_vcv_wavetable()
     osc.wavetable = &wt;
     float sr = 44100.0;
     sinosc.setSampleRate(sr);
-    sinosc.setFrequency(4.0);
+    sinosc.setFrequency(124.0);
     osc.setSampleRate(sr);
 
     choc::audio::AudioFileProperties props;
@@ -1031,7 +1031,14 @@ template <bool UseMinBlep> inline void test_vcv_wavetable()
     //  pitch_env.addPoint({22.0, 0.0});
     xenakios::Envelope fmamtenv;
     fmamtenv.addPoint({0.0, 0.0});
-    // fmamtenv.addPoint({15.0, 0.1});
+    fmamtenv.addPoint({2.0, 0.0});
+    fmamtenv.addPoint({6.0, 0.0});
+    fmamtenv.addPoint({6.2, 4.0});
+    fmamtenv.addPoint({6.4, 0.0});
+    fmamtenv.addPoint({15.0, 1.0});
+    fmamtenv.addPoint({17.0, 1.0});
+    fmamtenv.addPoint({17.1, 4.0});
+    fmamtenv.addPoint({17.2, 1.0});
     // fmamtenv.addPoint({30.0, 0.5});
     sst::basic_blocks::dsp::EBSaw<> syncsaw;
     syncsaw.setSampleRate(sr);
@@ -1050,7 +1057,10 @@ template <bool UseMinBlep> inline void test_vcv_wavetable()
         float pitch = pitch_env.getValueAtPosition(tpos);
         osc.setFrequency(ImageSynth::default_middlec_hz * std::pow(2.0, 1.0 / 12 * pitch));
         osc.fm_amount = fmamtenv.getValueAtPosition(tpos);
-
+        for (int i = 0; i < blocksize; ++i)
+        {
+            fmbuf[i] = sinosc.step();
+        }
         osc.process_block<blocksize>(buf.getView().getChannel(0).data.data, fmbuf, syncbuf);
         choc::buffer::applyGain(buf, 0.75);
         // buf.getSample(0, i) = osc.step<UseMinBlep>(fmsig, syncsig) * 0.75;
