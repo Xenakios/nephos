@@ -902,11 +902,13 @@ inline void render_image_synth(choc::value::ValueView state)
     auto start = std::chrono::high_resolution_clock::now();
     while (outcounter < outlensamples)
     {
-        if (outcounter / ImageSynth::blocksize % 128 == 0)
+        if (outcounter / ImageSynth::blocksize % 256 == 0)
         {
-            constexpr int barWidth = 40;
+            constexpr int barWidth = 50;
             double frac = static_cast<double>(outcounter) / outlensamples;
             frac = std::clamp(frac, 0.0, 1.0);
+            if (frac > 0.88)
+                frac = 1.0;
             int filled = static_cast<int>(frac * barWidth);
 
             std::cout << '[' << std::string(filled, '#') << std::string(barWidth - filled, ' ')
