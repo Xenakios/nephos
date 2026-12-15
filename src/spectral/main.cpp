@@ -361,7 +361,8 @@ struct ImageSynth
         bool exp_fm = false;
         bool rendered_silence = false;
         ASREnvelope<blocksize> asr_env;
-
+        int nonsilentblocks = 0;
+        int ambicoeffchangecount = 0;
         void reset(double sr, double frequency_hz, double ogain, double initphase, double risetime,
                    double falltime, double fm_amount)
         {
@@ -644,6 +645,11 @@ struct ImageSynth
     int maxoscillators_used = 0;
     void process_block(float **__restrict buffer)
     {
+        for(auto& v : oscillators)
+        {
+            v.ambicoeffchangecount = 0;
+            v.nonsilentblocks = 0;
+        }
         alignas(16) float fmbuf[blocksize];
         for (int i = 0; i < blocksize; ++i)
         {
@@ -655,8 +661,8 @@ struct ImageSynth
         phase += blocksize;
         int oscsused = 0;
         std::for_each(
-            oscillator_indices.begin(), oscillator_indices.begin() + num_active_oscillators,
-            [&](std::size_t j) {
+            std::execution::par, oscillator_indices.begin(),
+            oscillator_indices.begin() + num_active_oscillators, [&](std::size_t j) {
                 float gain = volume_image.normalized_safe_zero(imgcolumn, j);
                 gain = gain * gain;
                 float oscmorph = oscwave_image.normalized_safe_zero(imgcolumn, j);
@@ -664,8 +670,7 @@ struct ImageSynth
                 oscillators[j].process_block_to_owned_buffer(gain, oscmorph);
                 if (!oscillators[j].rendered_silence)
                 {
-                    ++oscsused;
-                    ++nonsilentvoiceblocks;
+                    ++oscillators[j].nonsilentblocks;
                     float azimuth = azimuth_image.normalized_safe_zero(imgcolumn, j) * azi_scaling;
                     azimuth = xenakios::mapvalue<float>(azimuth, 0.0f, 1.0f, -180.0f, 180.0f);
                     azimuth = wrap_value_no_loop(-180.0f, azimuth + azimuth_offset, 180.0f);
@@ -677,7 +682,7 @@ struct ImageSynth
                     if (oscillators[j].prior_azimuth_radians != azimuth ||
                         oscillators[j].prior_elevation_radians != elevation)
                     {
-                        ++changedspatialcoordinates;
+                        ++oscillators[j].ambicoeffchangecount;
                         oscillators[j].prior_azimuth_radians = azimuth;
                         oscillators[j].prior_elevation_radians = elevation;
                         alignas(32) float updatedcoeffs[64];
@@ -720,10 +725,13 @@ struct ImageSynth
             for (int ch = 0; ch < num_out_chans; ++ch)
                 buffer[ch][i] = 0.0f;
         const float attengain = 1.0;
-        for (int j = 0; j < oscillators.size(); ++j)
+        for (int j = 0; j < num_active_oscillators; ++j)
         {
             if (!oscillators[j].rendered_silence)
             {
+                ++oscsused;
+                changedspatialcoordinates += oscillators[j].ambicoeffchangecount;
+                nonsilentvoiceblocks += oscillators[j].nonsilentblocks;
                 for (int ch = 0; ch < num_out_chans; ++ch)
                     for (int i = 0; i < blocksize; ++i)
                     {
