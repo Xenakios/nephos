@@ -645,7 +645,7 @@ struct ImageSynth
     int maxoscillators_used = 0;
     void process_block(float **__restrict buffer)
     {
-        for(auto& v : oscillators)
+        for (auto &v : oscillators)
         {
             v.ambicoeffchangecount = 0;
             v.nonsilentblocks = 0;
@@ -902,9 +902,15 @@ inline void render_image_synth(choc::value::ValueView state)
     auto start = std::chrono::high_resolution_clock::now();
     while (outcounter < outlensamples)
     {
-        if (outcounter / ImageSynth::blocksize % 256 == 0)
+        if (outcounter / ImageSynth::blocksize % 128 == 0)
         {
-            std::cout << 100.0 / outlensamples * outcounter << "%\r";
+            constexpr int barWidth = 40;
+            double frac = static_cast<double>(outcounter) / outlensamples;
+            frac = std::clamp(frac, 0.0, 1.0);
+            int filled = static_cast<int>(frac * barWidth);
+
+            std::cout << '[' << std::string(filled, '#') << std::string(barWidth - filled, ' ')
+                      << "] " << static_cast<int>(frac * 100.0) << '%' << '\r' << std::flush;
         }
 
         syn->process_block((float **)outbuffer.getView().data.channels);
@@ -930,6 +936,10 @@ inline void render_image_synth_json_settings(std::string jsonpath)
         auto json = choc::file::loadFileAsString(jsonpath);
         auto state = choc::json::parse(json);
         render_image_synth(state);
+        std::string jsonfilebackup = state["output_filename"].getWithDefault("");
+        std::filesystem::path path(jsonfilebackup);
+        path = path.replace_extension(".json");
+        choc::file::replaceFileWithContent(path, json);
     }
     catch (std::exception &e)
     {
