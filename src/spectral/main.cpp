@@ -424,7 +424,24 @@ struct ImageSynth
         IT_ELEVATION,
         IT_OSCWAVE
     };
-
+    void update_ambi_coeffs(int ambisonics_order_a, float azimuth_radians, float elevation_radians,
+                            float *__restrict targetbuffer)
+    {
+        float x, y, z;
+        sphericalToCartesian(azimuth_radians, elevation_radians, x, y, z);
+        if (ambisonics_order == 1)
+            SHEval1(x, y, z, targetbuffer);
+        if (ambisonics_order == 2)
+            SHEval2(x, y, z, targetbuffer);
+        if (ambisonics_order == 3)
+            SHEval3(x, y, z, targetbuffer);
+        if (ambisonics_order == 4)
+            SHEval4(x, y, z, targetbuffer);
+        if (ambisonics_order == 5)
+            SHEval5(x, y, z, targetbuffer);
+        for (int ch = 0; ch < 64; ++ch)
+            targetbuffer[ch] *= n3d2sn3d[ch];
+    }
     void load_image_from_file(std::string path, int whichtarget)
     {
         if (!volume_image.is_valid() && whichtarget != IT_VOLUME)
@@ -565,7 +582,7 @@ struct ImageSynth
         {
             try
             {
-                wt.load_wt(wavetablepath);
+                wt.load(wavetablepath);
                 std::cout << "using wavetable " << wavetablepath << "\n";
             }
             catch (std::exception &ex)
@@ -613,7 +630,7 @@ struct ImageSynth
                 gaindb = std::clamp(gaindb, -96.0, 0.0);
                 // std::cout << hz << " ";
             }
-
+            update_ambi_coeffs(a_ambisonics_order, 0.0f, 0.0f, oscillators[i].ambicoeffs);
             double gain = xenakios::decibelsToGain(gaindb);
             oscillators[i].wtosc.wavetable = &wt;
             oscillators[i].exp_fm = exp_fm;
@@ -663,28 +680,15 @@ struct ImageSynth
                         ++changedspatialcoordinates;
                         oscillators[j].prior_azimuth_radians = azimuth;
                         oscillators[j].prior_elevation_radians = elevation;
-                        float x, y, z;
-                        sphericalToCartesian(azimuth, elevation, x, y, z);
                         alignas(32) float updatedcoeffs[64];
-                        if (ambisonics_order == 1)
-                            SHEval1(x, y, z, updatedcoeffs);
-                        if (ambisonics_order == 2)
-                            SHEval2(x, y, z, updatedcoeffs);
-                        if (ambisonics_order == 3)
-                            SHEval3(x, y, z, updatedcoeffs);
-                        if (ambisonics_order == 4)
-                            SHEval4(x, y, z, updatedcoeffs);
-                        if (ambisonics_order == 5)
-                            SHEval5(x, y, z, updatedcoeffs);
-                        for (int ch = 0; ch < 64; ++ch)
-                            updatedcoeffs[ch] *= n3d2sn3d[ch];
-                        float *__restrict acoefs = oscillators[j].ambicoeffs;
+                        update_ambi_coeffs(ambisonics_order, azimuth, elevation, updatedcoeffs);
+                        float *__restrict oldcoeffs = oscillators[j].ambicoeffs;
                         float *__restrict vobuf = oscillators[j].output_buffer;
                         float vgain = oscillators[j].outgain;
                         for (int ch = 0; ch < num_out_chans; ++ch)
                         {
-                            float step = (updatedcoeffs[ch] - acoefs[ch]) / blocksize;
-                            float a = acoefs[ch];
+                            float step = (updatedcoeffs[ch] - oldcoeffs[ch]) / blocksize;
+                            float a = oldcoeffs[ch];
                             for (int i = 0; i < blocksize; ++i)
                             {
                                 vobuf[(ch + 1) * blocksize + i] = vobuf[i] * a * vgain;
@@ -693,7 +697,7 @@ struct ImageSynth
                         }
                         for (int ch = 0; ch < num_out_chans; ++ch)
                         {
-                            acoefs[ch] = updatedcoeffs[ch];
+                            oldcoeffs[ch] = updatedcoeffs[ch];
                         }
                     }
                     else
@@ -991,7 +995,7 @@ template <bool UseMinBlep> inline void test_vcv_wavetable()
     osc.wavetable = &wt;
     float sr = 44100.0;
     sinosc.setSampleRate(sr);
-    sinosc.setFrequency(124.0);
+    sinosc.setFrequency(125.0);
     osc.setSampleRate(sr);
 
     choc::audio::AudioFileProperties props;
@@ -1001,34 +1005,17 @@ template <bool UseMinBlep> inline void test_vcv_wavetable()
     choc::audio::WAVAudioFileFormat<true> wavformat;
     std::string outname = R"(C:\develop\nephos\build\wt_test04_withminblep.wav)";
     if constexpr (!UseMinBlep)
-        outname = R"(C:\develop\nephos\build\wt_test04_nominblep.wav)";
+        outname = R"(C:\develop\nephos\build\wt_test04_nominblep_b.wav)";
     auto writer = wavformat.createWriter(outname, props);
 
     osc.exp_fm = true;
     float outlenseconds = 20.0;
     unsigned int outlen = sr * outlenseconds;
 
-    xenakios::Envelope wave_env;
-    wave_env.addPoint({0.0, 1});
-    wave_env.addPoint({2.0, 1});
-    wave_env.addPoint({5.0, 0.666});
-    wave_env.addPoint({7.0, 0.666});
-    wave_env.addPoint({10.0, 0.0});
-    wave_env.addPoint({20.0, 1.0});
-    // wave_env.addPoint({4.0, 1.0});
-    // wave_env.addPoint({6.0, 1.0});
-    // wave_env.addPoint({10.0, 0.0});
-    // wave_env.addPoint({30.0, 1.0});
-    xenakios::Envelope pitch_env;
-    pitch_env.addPoint({0.0, -24.0});
-    pitch_env.addPoint({5.0, -12.0});
-    pitch_env.addPoint({10.0, -24.0});
-    pitch_env.addPoint({19.0, -24.0});
-    pitch_env.addPoint({20.0, 60.0});
-    // pitch_env.addPoint({10.0, 60.0});
-    // pitch_env.addPoint({25.0, 23.0});
-    // pitch_env.addPoint({30.0, -24.0});
-    //  pitch_env.addPoint({22.0, 0.0});
+    xenakios::Envelope wave_env{
+        {{0.0, 1.0}, {2.0, 1.0}, {5.0, 0.666}, {7.0, 0.666}, {10.0, 0.0}, {20.0, 1.0}}};
+    xenakios::Envelope pitch_env{
+        {{0.0, -24.0}, {5.0, -12.0}, {10.0, -24.0}, {19.0, -24.0}, {20.0, 60.0}}};
     xenakios::Envelope fmamtenv;
     fmamtenv.addPoint({0.0, 0.0});
     fmamtenv.addPoint({2.0, 0.0});
@@ -1137,9 +1124,9 @@ int main(int argc, char **argv)
     // test_read_wt();
     // return 0;
     // test_ASR_envelop();
-    test_vcv_wavetable<false>();
+    // test_vcv_wavetable<false>();
     // test_vcv_wavetable<true>();
-    return 0;
+    // return 0;
     if (argc >= 2)
     {
         render_image_synth_json_settings(argv[1]);
