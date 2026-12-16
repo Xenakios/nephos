@@ -685,8 +685,11 @@ struct ImageSynth
                     elevation = xenakios::mapvalue<float>(elevation, 0.0f, 1.0f, -180.0f, 180.0f);
                     elevation = wrap_value_no_loop(-180.0f, elevation + 180.0f, 180.0f);
                     elevation = degreesToRadians(elevation);
-                    if (oscillators[j].prior_azimuth_radians != azimuth ||
-                        oscillators[j].prior_elevation_radians != elevation)
+                    constexpr float coord_threshold = 2 * M_PI / 256.0;
+                    if (std::abs(oscillators[j].prior_azimuth_radians - azimuth) >=
+                            coord_threshold ||
+                        std::abs(oscillators[j].prior_elevation_radians - elevation) >=
+                            coord_threshold)
                     {
                         ++oscillators[j].ambicoeffchangecount;
                         oscillators[j].prior_azimuth_radians = azimuth;

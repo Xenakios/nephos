@@ -1,10 +1,10 @@
 {
-    "output_duration": 5.0,
+    "output_duration": 10.0,
     "samplerate": 44100,
     "ambisonics_order": 3,
     "azimuth_offset_degrees": 180.0,
     "azimuth_scaling": 1.0,
-    "output_filename": "C:\\develop\\nephos\\Assets\\imagesynth\\test_images\\composition_idea\\dense_01e.wav",
+    "output_filename": "C:\\develop\\nephos\\Assets\\imagesynth\\test_images\\composition_idea\\dense_01f.wav",
     "volume_image": "C:\\develop\\nephos\\Assets\\imagesynth\\test_images\\scores\\dense_01.png",
     "azimuth_image": "C:\\develop\\nephos\\Assets\\imagesynth\\test_images\\gradients_fills\\04.png",
     "elevation_image": "C:\\develop\\nephos\\Assets\\imagesynth\\test_images\\gradients_fills\\all_black.png",
