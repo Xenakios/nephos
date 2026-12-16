@@ -407,14 +407,16 @@ struct ImageSynth
     static constexpr size_t num_oscillators = 1024;
     std::array<Voice, num_oscillators> oscillators;
     Wavetable wt;
-    sst::basic_blocks::dsp::EBApproxSin<> fm_osc;
+    Wavetable fm_wt;
+    WaveTableOscillator fm_osc;
     int num_active_oscillators = 0;
     std::array<int, num_oscillators> oscillator_indices;
     Gray16Image volume_image;
     Gray16Image azimuth_image;
     Gray16Image elevation_image;
     Gray16Image oscwave_image;
-    std::minstd_rand0 rng{123457};
+    xenakios::Xoroshiro128Plus rng{7, 123457};
+
     double samplerate = 0.0;
     double phase = 0.0;
     double out_dur = 0.0;
@@ -555,6 +557,7 @@ struct ImageSynth
     bool exp_fm = false;
     double fm_amount = 0.0;
     double fm_frequency = 1.0;
+    double fm_osc_morph = 0.0;
     int ambisonics_order = 0;
     int num_out_chans = 0;
     float azimuth_offset = 0.0;
@@ -562,9 +565,30 @@ struct ImageSynth
     xenakios::Envelope y_to_pitch_map;
     xenakios::Envelope y_to_volume_map;
     std::string wavetablepath;
+    std::string fmwavetablepath;
+    void load_to_wavetable(Wavetable &target, std::string wtpath)
+    {
+        if (!wtpath.empty())
+        {
+            try
+            {
+                target.load(wtpath);
+                std::cout << "using wavetable " << wtpath << "\n";
+            }
+            catch (std::exception &ex)
+            {
+                std::cout << fmt::format("error loading wavetable file {}, using default "
+                                         "wavetable with basic waveforms\n",
+                                         wtpath);
+            }
+        }
+        else
+            std::cout << "no wavetable path given, using default wavetable with basic waveforms\n";
+    }
     void prepare(double sample_rate, int a_ambisonics_order, double outduration,
                  Tunings::Tuning &tuning, double tuning_amount, double risetime, double falltime)
     {
+        fm_osc.wavetable = &fm_wt;
         fm_osc.setSampleRate(sample_rate);
         fm_osc.setFrequency(fm_frequency);
         maxoscillators_used = 0;
@@ -585,25 +609,12 @@ struct ImageSynth
 
         wt.setQuality(8);
         wt.reset();
-        if (!wavetablepath.empty())
-        {
-            try
-            {
-                wt.load(wavetablepath);
-                std::cout << "using wavetable " << wavetablepath << "\n";
-            }
-            catch (std::exception &ex)
-            {
-                std::cout << fmt::format("error loading wavetable file {}, using default "
-                                         "wavetable with basic waveforms\n",
-                                         wavetablepath);
-            }
-        }
-        else
-            std::cout << "no wavetable path given, using default wavetable with basic waveforms\n";
-
-        // wt.load(R"(C:\ProgramData\Surge XT\wavetables\Basic\Sine Octaves HQ.wav)");
+        fm_wt.setQuality(8);
+        fm_wt.reset();
+        load_to_wavetable(wt, wavetablepath);
+        load_to_wavetable(fm_wt, fmwavetablepath);
         std::cout << "wavetable has " << wt.getWaveCount() << " waves\n";
+        std::cout << "FM wavetable has " << fm_wt.getWaveCount() << " waves\n";
 
         ambisonics_order = a_ambisonics_order;
         num_out_chans = ambisonicOrderNumChannels(ambisonics_order);
@@ -611,7 +622,6 @@ struct ImageSynth
         out_dur = outduration;
         samplerate = sample_rate;
         std::uniform_real_distribution<float> phasedist{0.0f, 1.0f};
-        std::uniform_real_distribution<float> azimuthdist{-180.0f, 180.0f};
         for (int i = 0; i < num_active_oscillators; ++i)
         {
             double hz = 440.0;
@@ -641,7 +651,7 @@ struct ImageSynth
             double gain = xenakios::decibelsToGain(gaindb);
             oscillators[i].wtosc.wavetable = &wt;
             oscillators[i].exp_fm = exp_fm;
-            oscillators[i].reset(samplerate, hz, gain, phasedist(rng) * phase_randomization,
+            oscillators[i].reset(samplerate, hz, gain, rng.nextFloat() * phase_randomization,
                                  risetime, falltime, fm_amount);
         }
         // std::cout << "\n";
@@ -657,9 +667,10 @@ struct ImageSynth
             v.nonsilentblocks = 0;
         }
         alignas(16) float fmbuf[blocksize];
+        fm_osc.waveposlag.setTarget(fm_osc_morph);
         for (int i = 0; i < blocksize; ++i)
         {
-            fmbuf[i] = fm_osc.step();
+            fmbuf[i] = fm_osc.step<false>(0.0f, 0.0f);
         }
         alignas(32) float sumbuf[blocksize][64] = {0.0};
         int outdursamples = out_dur * samplerate;
@@ -825,6 +836,7 @@ inline void render_image_synth(choc::value::ValueView state)
     syn->azi_scaling = state["azimuth_scaling"].getWithDefault(1.0);
     syn->wavetablepath = wtpath;
     syn->exp_fm = state["exponential_fm"].getWithDefault(false);
+    syn->fm_osc_morph = state["fm_oscillator_morph"].getWithDefault(0.0);
     syn->fm_amount = state["fm_amount"].getWithDefault(0.0);
     syn->fm_frequency = state["fm_frequency"].getWithDefault(1.0);
     syn->center_frequency = std::clamp(
