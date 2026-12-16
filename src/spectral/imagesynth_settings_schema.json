@@ -70,6 +70,12 @@
       "exclusiveMinimum": 0,
       "description": "Frequency in Hz for pitch 0 (Middle C)"
     },
+    "azimuth_scaling": {
+      "type": "number",
+      "minimum": -1.0,
+      "maximum": 1.0,
+      "description": "Azimuth scaling"
+    },
     "exponential_fm": {
       "type": "boolean"
     },
