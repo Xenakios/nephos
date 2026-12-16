@@ -449,8 +449,14 @@ struct ImageSynth
             throw std::runtime_error(
                 "volume image must be set first to determine the number of oscillators needed");
         Gray16Image temp;
-        load_png(path, temp);
-
+        try
+        {
+            load_png(path, temp);
+        }
+        catch (std::exception &ex)
+        {
+            std::cout << ex.what() << "\n";
+        }
         if (!temp.is_valid())
         {
             if (num_active_oscillators == 0)
