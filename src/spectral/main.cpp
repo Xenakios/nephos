@@ -364,11 +364,11 @@ struct ImageSynth
         int nonsilentblocks = 0;
         int ambicoeffchangecount = 0;
         void reset(double sr, double frequency_hz, double ogain, double initphase, double risetime,
-                   double falltime, double fm_amount)
+                   double falltime)
         {
             samplerate = sr;
             wtosc.setFrequency(frequency_hz);
-            wtosc.fm_amount = fm_amount;
+            wtosc.fm_amount = 0.0f;
             wtosc.setSampleRate(samplerate);
             wtosc.phase_ = initphase;
 
@@ -579,7 +579,7 @@ struct ImageSynth
     double max_pitch_semitones = 60.0f;
     double phase_randomization = 1.0;
     bool exp_fm = false;
-    double fm_amount = 0.0;
+    double fm_depth_scaling = 1.0;
     double fm_frequency = 1.0;
     double fm_osc_morph = 0.0;
     int ambisonics_order = 0;
@@ -676,7 +676,7 @@ struct ImageSynth
             oscillators[i].wtosc.wavetable = &wt;
             oscillators[i].exp_fm = exp_fm;
             oscillators[i].reset(samplerate, hz, gain, rng.nextFloat() * phase_randomization,
-                                 risetime, falltime, fm_amount);
+                                 risetime, falltime);
         }
         // std::cout << "\n";
     }
@@ -708,6 +708,12 @@ struct ImageSynth
                 gain = gain * gain;
                 float oscmorph = oscwave_image.normalized_safe_zero(imgcolumn, j);
                 oscillators[j].fm_input_buffer = fmbuf;
+                float fmdep = fm_depth_image.normalized_safe_zero(imgcolumn, j);
+                if (fm_depth_scaling < 0.0f)
+                    fmdep = 1.0f - fmdep;
+                // to be decided if we want the squaring here or not
+                // fmdep = fmdep * fmdep;
+                oscillators[j].wtosc.fm_amount = fmdep * std::abs(fm_depth_scaling);
                 oscillators[j].process_block_to_owned_buffer(gain, oscmorph);
                 if (!oscillators[j].rendered_silence)
                 {
@@ -862,7 +868,7 @@ inline void render_image_synth(choc::value::ValueView state)
     syn->wavetablepath = wtpath;
     syn->exp_fm = state["exponential_fm"].getWithDefault(false);
     syn->fm_osc_morph = state["fm_oscillator_morph"].getWithDefault(0.0);
-    syn->fm_amount = state["fm_amount"].getWithDefault(0.0);
+    syn->fm_depth_scaling = state["fm_depth_scaling"].getWithDefault(1.0);
     syn->fm_frequency = state["fm_frequency"].getWithDefault(1.0);
     syn->center_frequency = std::clamp(
         state["center_frequency"].getWithDefault(ImageSynth::default_middlec_hz), 100.0, 600.0);
