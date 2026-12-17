@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://nephos.dev/schemas/audio-composition.schema.json",
-  "title": "Nephos Audio Composition Configuration",
+  "title": "Xenakios ImageSynth CLI Configuration",
   "description": "Configuration for generating an ambisonic audio composition from image-based spectral data.",
   "type": "object",
   "additionalProperties": false,

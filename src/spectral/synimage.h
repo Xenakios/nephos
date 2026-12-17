@@ -1,11 +1,16 @@
 #pragma once
 #include "png.h"
+#include <vector>
+#include <string>
 
 struct Gray16Image
 {
     uint32_t width = 0;
     uint32_t height = 0;
     std::vector<uint16_t> pixels;
+    std::string id;
+    Gray16Image() {}
+    Gray16Image(std::string a_id) : id(a_id) {}
     bool is_valid() const { return width > 0 && height > 0; }
 
     // unsafe access, ensure yourself the coordinates are within the

@@ -405,16 +405,17 @@ struct ImageSynth
         }
     };
     static constexpr size_t num_oscillators = 1024;
-    std::array<Voice, num_oscillators> oscillators;
+    alignas(32) std::array<Voice, num_oscillators> oscillators;
     Wavetable wt;
     Wavetable fm_wt;
     WaveTableOscillator fm_osc;
     int num_active_oscillators = 0;
     std::array<int, num_oscillators> oscillator_indices;
-    Gray16Image volume_image;
-    Gray16Image azimuth_image;
-    Gray16Image elevation_image;
-    Gray16Image oscwave_image;
+    Gray16Image volume_image{"Volume"};
+    Gray16Image azimuth_image{"Azimuth"};
+    Gray16Image elevation_image{"Elevation"};
+    Gray16Image oscwave_image{"Oscillator waveform position"};
+    Gray16Image fm_depth_image{"FM depth"};
     xenakios::Xoroshiro128Plus rng{7, 123457};
 
     double samplerate = 0.0;
@@ -425,8 +426,23 @@ struct ImageSynth
         IT_VOLUME,
         IT_AZIMUTH,
         IT_ELEVATION,
-        IT_OSCWAVE
+        IT_OSCWAVE,
+        IT_FM_DEPTH
     };
+    static std::string image_target_to_string(int i)
+    {
+        if (i == IT_VOLUME)
+            return "Volume";
+        if (i == IT_AZIMUTH)
+            return "Azimuth";
+        if (i == IT_ELEVATION)
+            return "Elevation";
+        if (i == IT_OSCWAVE)
+            return "Wavetable Morph";
+        if (i == IT_FM_DEPTH)
+            return "FM Depth";
+        return "Unknown";
+    }
     void update_ambi_coeffs(int ambisonics_order_a, float azimuth_radians, float elevation_radians,
                             float *__restrict targetbuffer)
     {
@@ -463,13 +479,15 @@ struct ImageSynth
         {
             if (num_active_oscillators == 0)
                 throw std::runtime_error("number of oscillators is 0, should not have happened");
-            std::cout << "could not load image file : " << path
-                      << " (substituting with all black image)\n";
+            std::cout << fmt::format("could not load image file : {} for parameter {}, "
+                                     "substituting with all black image\n",
+                                     path, image_target_to_string(whichtarget));
             temp.fill_all(0);
         }
         if (temp.width < 128 || temp.height < 128)
-            throw std::runtime_error(std::format("image {} has an unreasonably small size {}x{}",
-                                                 path, temp.width, temp.height));
+            throw std::runtime_error(
+                std::format("image {} for parameter {} has an unreasonably small size {}x{}", path,
+                            image_target_to_string(whichtarget), temp.width, temp.height));
 
         if (whichtarget == IT_VOLUME)
         {
@@ -487,8 +505,9 @@ struct ImageSynth
         {
             // temp = temp.rescaled(volume_image.width, volume_image.height);
             std::cout << fmt::format(
-                "rescaled oscillator parameter image size from {}x{} to {}x{}\n", temp.width,
-                temp.height, volume_image.width, volume_image.height);
+                "rescaled oscillator parameter {} image size from {}x{} to {}x{}\n",
+                image_target_to_string(whichtarget), temp.width, temp.height, volume_image.width,
+                volume_image.height);
         }
         if (whichtarget == IT_AZIMUTH)
         {
@@ -501,6 +520,10 @@ struct ImageSynth
         if (whichtarget == IT_OSCWAVE)
         {
             oscwave_image = temp;
+        }
+        if (whichtarget == IT_FM_DEPTH)
+        {
+            fm_depth_image = temp;
         }
     }
     // create an image that approximately shows how the tuning and
@@ -613,8 +636,8 @@ struct ImageSynth
         fm_wt.reset();
         load_to_wavetable(wt, wavetablepath);
         load_to_wavetable(fm_wt, fmwavetablepath);
-        std::cout << "wavetable has " << wt.getWaveCount() << " waves\n";
-        std::cout << "FM wavetable has " << fm_wt.getWaveCount() << " waves\n";
+        std::cout << fmt::format("Main wavetable has {} waves\n", wt.getWaveCount());
+        std::cout << fmt::format("FM wavetable has {} waves\n", fm_wt.getWaveCount());
 
         ambisonics_order = a_ambisonics_order;
         num_out_chans = ambisonicOrderNumChannels(ambisonics_order);
@@ -825,6 +848,7 @@ inline void render_image_synth(choc::value::ValueView state)
     std::string azi_image = state["azimuth_image"].getWithDefault("");
     std::string elev_image = state["elevation_image"].getWithDefault("");
     std::string owave_image = state["oscwave_image"].getWithDefault("");
+    std::string fm_depth_image = state["fm_depth_image"].getWithDefault("");
     std::string wtpath = state["wavetable_file"].getWithDefault("");
     double risetime = std::clamp(state["envelope_attack"].getWithDefault(0.01), 0.001, 1.0);
     double falltime = std::clamp(state["envelope_release"].getWithDefault(0.01), 0.001, 1.0);
@@ -887,7 +911,11 @@ inline void render_image_synth(choc::value::ValueView state)
     syn->load_image_from_file(azi_image, ImageSynth::IT_AZIMUTH);
     syn->load_image_from_file(elev_image, ImageSynth::IT_ELEVATION);
     syn->load_image_from_file(owave_image, ImageSynth::IT_OSCWAVE);
+    syn->load_image_from_file(fm_depth_image, ImageSynth::IT_FM_DEPTH);
     syn->prepare(sr, amborder, outlenseconds, tuning, tuning_amount, risetime, falltime);
+    std::cout << fmt::format("{:.3f} seconds/pixel, {:.1f} pixels/second\n",
+                             outlenseconds / syn->volume_image.width,
+                             syn->volume_image.width/outlenseconds);
     if (state.hasObjectMember("output_spectrogram_filename"))
     {
         /*
@@ -912,7 +940,8 @@ inline void render_image_synth(choc::value::ValueView state)
     auto writer = wavformat.createWriter(outfilename, props);
     if (!writer)
     {
-        std::cout << "could not create wav writer for file : " << outfilename << "\n";
+        throw std::runtime_error(
+            fmt::format("could not create wav writer for file : {}", outfilename));
         return;
     }
     double benchmarkaccum = 0.0;
