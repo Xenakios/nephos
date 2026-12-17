@@ -482,6 +482,7 @@ struct ImageSynth
             std::cout << fmt::format("could not load image file : {} for parameter {}, "
                                      "substituting with all black image\n",
                                      path, image_target_to_string(whichtarget));
+            temp.resize(volume_image.width, volume_image.height);
             temp.fill_all(0);
         }
         if (temp.width < 128 || temp.height < 128)
@@ -896,15 +897,14 @@ inline void render_image_synth(choc::value::ValueView state)
             auto scale = Tunings::readSCLFile(sclfile);
             tuning = Tunings::Tuning(scale);
         }
-        std::cout << std::format("effective pitch range in semitones is {} .. {}\n",
-                                 syn->min_pitch_semitones, syn->max_pitch_semitones);
     }
     else
     {
         syn->harmseries_base_frequency =
             state["harmonic_series_base_frequency"].getWithDefault(16.0);
-        std::cout << "using harmonic series for tuning, with fundamental frequency "
-                  << *syn->harmseries_base_frequency << "\n";
+        std::cout << fmt::format(
+            "using harmonic series for tuning, with fundamental frequency {} Hz\n",
+            *syn->harmseries_base_frequency);
     }
 
     syn->load_image_from_file(vol_image, ImageSynth::IT_VOLUME);
@@ -913,9 +913,13 @@ inline void render_image_synth(choc::value::ValueView state)
     syn->load_image_from_file(owave_image, ImageSynth::IT_OSCWAVE);
     syn->load_image_from_file(fm_depth_image, ImageSynth::IT_FM_DEPTH);
     syn->prepare(sr, amborder, outlenseconds, tuning, tuning_amount, risetime, falltime);
-    std::cout << fmt::format("{:.3f} seconds/pixel, {:.1f} pixels/second\n",
+    double centsperpixel =
+        (syn->max_pitch_semitones - syn->min_pitch_semitones) / syn->volume_image.height * 100.0;
+    std::cout << std::format("pitch range in semitones is {} .. {} , {:.1f} cents/vpixel\n",
+                             syn->min_pitch_semitones, syn->max_pitch_semitones, centsperpixel);
+    std::cout << fmt::format("{:.3f} seconds/hpixel, {:.1f} hpixels/second\n",
                              outlenseconds / syn->volume_image.width,
-                             syn->volume_image.width/outlenseconds);
+                             syn->volume_image.width / outlenseconds);
     if (state.hasObjectMember("output_spectrogram_filename"))
     {
         /*
