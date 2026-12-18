@@ -155,13 +155,19 @@ struct WaveTableOscillator
         }
         return out;
     }
-    float freq = 0.0f;
+
     float fm_amount = 0.0f;
 
     double sr = 0.0f;
     double invsr = 0.0f;
     float phase_ = 0.0f;
-    void setFrequency(float hz) { freq = hz; }
+    void setFrequency(float hz, bool immediately)
+    {
+        if (immediately)
+            freqlag.snapTo(hz);
+        else
+            freqlag.setTarget(hz);
+    }
     void setSampleRate(float hz)
     {
         sr = hz;
@@ -179,6 +185,8 @@ struct WaveTableOscillator
         int waveCount = wavetable->getWaveCount();
         for (size_t i = 0; i < BlockSize; ++i)
         {
+            float freq = freqlag.getValue();
+            freqlag.process();
             float fm_freq = freq;
             if (exp_fm)
             {
@@ -209,6 +217,8 @@ struct WaveTableOscillator
     }
     template <bool UseMinBLEP> float step(float fm_input, float sync_input)
     {
+        float freq = freqlag.getValue();
+        freqlag.process();
         float fm_freq = freq;
         if (exp_fm)
         {
@@ -216,7 +226,7 @@ struct WaveTableOscillator
         }
         else
         {
-            fm_freq = freq + 256.0f * fm_amount * fm_input;
+            fm_freq = freq + default_middlec_hz * fm_amount * fm_input;
         }
 
         fm_freq = std::min<float>(fm_freq, sr / 2.0f);
@@ -369,9 +379,10 @@ struct ImageSynth
                    double falltime)
         {
             samplerate = sr;
-            wtosc.setFrequency(frequency_hz);
-            wtosc.fm_amount = 0.0f;
             wtosc.setSampleRate(samplerate);
+            wtosc.setFrequency(frequency_hz, true);
+            wtosc.fm_amount = 0.0f;
+
             wtosc.phase_ = initphase;
 
             outgain = ogain;
@@ -574,7 +585,7 @@ struct ImageSynth
         return result;
     }
         */
-    
+
     double center_frequency = default_middlec_hz;
     std::optional<double> harmseries_base_frequency;
     double min_pitch_semitones = -36.0;
@@ -582,7 +593,7 @@ struct ImageSynth
     double phase_randomization = 1.0;
     bool exp_fm = false;
     double fm_depth_scaling = 1.0;
-    double fm_frequency = 1.0;
+
     double fm_osc_morph = 0.0;
     int ambisonics_order = 0;
     int num_out_chans = 0;
@@ -590,6 +601,7 @@ struct ImageSynth
     float azi_scaling = 1.0f;
     xenakios::Envelope y_to_pitch_map;
     xenakios::Envelope y_to_volume_map;
+    xenakios::Envelope fm_pitch_envelope;
     std::string wavetablepath;
     std::string fmwavetablepath;
     void load_to_wavetable(Wavetable &target, std::string wtpath)
@@ -616,7 +628,7 @@ struct ImageSynth
     {
         fm_osc.wavetable = &fm_wt;
         fm_osc.setSampleRate(sample_rate);
-        fm_osc.setFrequency(fm_frequency);
+
         maxoscillators_used = 0;
         // std::cout << risetime << " " << falltime << "\n";
         if (num_active_oscillators == 0)
@@ -632,7 +644,11 @@ struct ImageSynth
             y_to_volume_map.addPoint({0.0, 0.0});
             y_to_volume_map.addPoint({1.0, 0.0});
         }
-
+        if (fm_pitch_envelope.getNumPoints() == 0)
+        {
+            fm_pitch_envelope.addPoint({0.0, 0.0});
+            fm_pitch_envelope.addPoint({1.0, 0.0});
+        }
         wt.setQuality(8);
         wt.reset();
         fm_wt.setQuality(8);
@@ -693,10 +709,14 @@ struct ImageSynth
             v.nonsilentblocks = 0;
         }
         alignas(16) float fmbuf[blocksize];
-        alignas(16) float dummybuf[blocksize]={0.0f};
+        alignas(16) float dummybuf[blocksize] = {0.0f};
         fm_osc.waveposlag.setTarget(fm_osc_morph);
+        double pos_seconds = phase / samplerate;
+        double fmpitch = fm_pitch_envelope.getValueAtPosition(1.0 / out_dur * pos_seconds);
+        double fmhz = default_middlec_hz * std::pow(2.0, 1.0 / 12 * fmpitch);
+        fm_osc.setFrequency(fmhz, false);
         fm_osc.process_block<blocksize>(fmbuf, dummybuf, dummybuf);
-        
+
         alignas(32) float sumbuf[blocksize][64] = {0.0};
         int outdursamples = out_dur * samplerate;
         int imgcolumn = (double)volume_image.width / outdursamples * phase;
@@ -907,9 +927,9 @@ inline void render_image_synth(choc::value::ValueView state)
     syn->exp_fm = state["exponential_fm"].getWithDefault(false);
     syn->fm_osc_morph = state["fm_oscillator_morph"].getWithDefault(0.0);
     syn->fm_depth_scaling = state["fm_depth_scaling"].getWithDefault(1.0);
-    syn->fm_frequency = state["fm_frequency"].getWithDefault(1.0);
-    syn->center_frequency = std::clamp(
-        state["center_frequency"].getWithDefault(default_middlec_hz), 100.0, 600.0);
+
+    syn->center_frequency =
+        std::clamp(state["center_frequency"].getWithDefault(default_middlec_hz), 100.0, 600.0);
     setup_pitch_range(*syn, state);
 
     syn->phase_randomization =
@@ -924,6 +944,10 @@ inline void render_image_synth(choc::value::ValueView state)
     {
         auto ytovolhmap = state["y_to_volume_mapping"];
         syn->y_to_volume_map = envelope_from_value(ytovolhmap);
+    }
+    if (state.hasObjectMember("fm_pitch_envelope"))
+    {
+        syn->fm_pitch_envelope = envelope_from_value(state["fm_pitch_envelope"]);
     }
     tuning_amount = std::clamp(tuning_amount, 0.0, 1.0);
     double sr = std::clamp(samplerate, 22050.0, 96000.0);
@@ -1167,7 +1191,7 @@ template <bool UseMinBlep> inline void test_vcv_wavetable()
         float tpos = outpos / sr;
         osc.waveposlag.setTarget(wave_env.getValueAtPosition(tpos));
         float pitch = pitch_env.getValueAtPosition(tpos);
-        osc.setFrequency(default_middlec_hz * std::pow(2.0, 1.0 / 12 * pitch));
+        osc.setFrequency(default_middlec_hz * std::pow(2.0, 1.0 / 12 * pitch), false);
         osc.fm_amount = fmamtenv.getValueAtPosition(tpos);
         for (int i = 0; i < blocksize; ++i)
         {

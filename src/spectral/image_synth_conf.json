@@ -8,14 +8,39 @@
     "volume_image": "C:\\develop\\nephos\\Assets\\imagesynth\\test_images\\scores\\singlie_line_c.png",
     "azimuth_image": "C:\\develop\\nephos\\Assets\\imagesynth\\test_images\\gradients_fills\\vertical_03.png",
     "elevation_image": "C:\\develop\\nephos\\Assets\\imagesynth\\test_images\\gradients_fills\\all_black.png",
-    "oscwave_image": "C:\\develop\\nephos\\Assets\\imagesynth\\test_images\\gradients_fills\\01.png",
-    "fm_depth_image": "C:\\develop\\nephos\\Assets\\imagesynth\\test_images\\gradients_fills\\04.png",
-    "wavetable_file": "C:\\ProgramData\\Surge XT\\wavetables\\Generated\\Circle.wt",
+    "oscwave_image": "C:\\develop\\nephos\\Assets\\imagesynth\\test_images\\gradients_fills\\all_black.png",
+    "fm_depth_image": "C:\\develop\\nephos\\Assets\\imagesynth\\test_images\\gradients_fills\\all_white.png",
+    "wavetable_file": "C:\\ProgramData\\Surge XT\\wavetables\\Generated\\Circlea.wt",
     "fm_wavetable_file": "",
     "fm_oscillator_morph": 0.0,
     "exponential_fm": true,
-    "fm_frequency": 201.0,
-    "fm_depth_scaling": 4.0,
+    "fm_pitch_envelope": [
+        {
+            "x": 0.0,
+            "y": -48.0
+        },
+        {
+            "x": 0.5,
+            "y": -48.0
+        },
+        {
+            "x": 0.501,
+            "y": 0.0
+        },
+        {
+            "x": 0.55,
+            "y": -48.0
+        },
+        {
+            "x": 0.9,
+            "y": -48.0
+        },
+        {
+            "x": 1.0,
+            "y": 36.0
+        }
+    ],
+    "fm_depth_scaling": 1.0,
     "center_frequency": 261.6255653005986,
     "min_pitch_semitones": -36.0,
     "max_pitch_semitones": 60.0,
