@@ -18,6 +18,8 @@
 #include "vcv_wavetable/Wavetable.hpp"
 #include "synimage.h"
 
+static constexpr double default_middlec_hz = 261.6255653005986;
+
 template <size_t BLOCKSIZE> struct ASREnvelope
 {
     enum STATE
@@ -184,7 +186,7 @@ struct WaveTableOscillator
             }
             else
             {
-                fm_freq = freq + 256.0f * fm_amount * fm_input[i];
+                fm_freq = freq + default_middlec_hz * fm_amount * fm_input[i];
             }
             // don't go over Nyquist
             fm_freq = std::min<float>(fm_freq, sr / 2.0f);
@@ -572,7 +574,7 @@ struct ImageSynth
         return result;
     }
         */
-    static constexpr double default_middlec_hz = 261.6255653005986;
+    
     double center_frequency = default_middlec_hz;
     std::optional<double> harmseries_base_frequency;
     double min_pitch_semitones = -36.0;
@@ -691,11 +693,10 @@ struct ImageSynth
             v.nonsilentblocks = 0;
         }
         alignas(16) float fmbuf[blocksize];
+        alignas(16) float dummybuf[blocksize]={0.0f};
         fm_osc.waveposlag.setTarget(fm_osc_morph);
-        for (int i = 0; i < blocksize; ++i)
-        {
-            fmbuf[i] = fm_osc.step<false>(0.0f, 0.0f);
-        }
+        fm_osc.process_block<blocksize>(fmbuf, dummybuf, dummybuf);
+        
         alignas(32) float sumbuf[blocksize][64] = {0.0};
         int outdursamples = out_dur * samplerate;
         int imgcolumn = (double)volume_image.width / outdursamples * phase;
@@ -844,6 +845,43 @@ inline void setup_pitch_range(ImageSynth &syn, choc::value::ValueView state)
     }
 }
 
+struct RenderStatistics
+{
+    double totaltime = 0.0;
+    double blocktimeavg = 0.0;
+    double blocktimedev = 0.0;
+    double minblocktime = 0.0;
+    double maxblocktime = 0.0;
+};
+
+inline std::string to_string(const RenderStatistics &s)
+{
+    return fmt::format("avg {:.2f} seconds, {:.2f} minimum, {:.2f} maximum", s.blocktimeavg,
+                       s.minblocktime, s.maxblocktime);
+}
+
+inline RenderStatistics calculate_render_statistics(const std::vector<long long> rendertimes)
+{
+    RenderStatistics result;
+    if (rendertimes.size() < 1)
+        throw std::runtime_error("render times vector empty");
+    double sum = 0.0;
+    double mint = rendertimes[0];
+    double maxt = rendertimes[0];
+    for (auto &e : rendertimes)
+    {
+        double t = e;
+        mint = std::min(t, mint);
+        maxt = std::max(t, maxt);
+        sum += t;
+    }
+    result.totaltime = sum / 1000000.0;
+    result.blocktimeavg = sum / 1000000.0 / rendertimes.size();
+    result.minblocktime = mint / 1000000.0;
+    result.maxblocktime = maxt / 1000000.0;
+    return result;
+}
+
 inline void render_image_synth(choc::value::ValueView state)
 {
     double outdur = std::clamp(state["output_duration"].getWithDefault(1.0), 1.0, 120.0);
@@ -871,7 +909,7 @@ inline void render_image_synth(choc::value::ValueView state)
     syn->fm_depth_scaling = state["fm_depth_scaling"].getWithDefault(1.0);
     syn->fm_frequency = state["fm_frequency"].getWithDefault(1.0);
     syn->center_frequency = std::clamp(
-        state["center_frequency"].getWithDefault(ImageSynth::default_middlec_hz), 100.0, 600.0);
+        state["center_frequency"].getWithDefault(default_middlec_hz), 100.0, 600.0);
     setup_pitch_range(*syn, state);
 
     syn->phase_randomization =
@@ -957,9 +995,11 @@ inline void render_image_synth(choc::value::ValueView state)
     double benchmarkaccum = 0.0;
     int benchcounter = 0;
     int outcounter = 0;
+    std::vector<long long> rendertimes;
+    rendertimes.reserve(outlensamples / ImageSynth::blocksize + 1);
     _MM_SET_FLUSH_ZERO_MODE(_MM_FLUSH_ZERO_ON);
     _MM_SET_DENORMALS_ZERO_MODE(_MM_DENORMALS_ZERO_ON);
-    auto start = std::chrono::high_resolution_clock::now();
+
     while (outcounter < outlensamples)
     {
         if (outcounter / ImageSynth::blocksize % 256 == 0)
@@ -974,17 +1014,22 @@ inline void render_image_synth(choc::value::ValueView state)
             std::cout << '[' << std::string(filled, '#') << std::string(barWidth - filled, ' ')
                       << "] " << static_cast<int>(frac * 100.0) << '%' << '\r' << std::flush;
         }
-
+        auto start = std::chrono::high_resolution_clock::now();
         syn->process_block((float **)outbuffer.getView().data.channels);
+        auto end = std::chrono::high_resolution_clock::now();
+        auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
+        rendertimes.push_back(duration.count());
         writer->appendFrames(outbuffer.getView());
         outcounter += ImageSynth::blocksize;
     }
-    auto end = std::chrono::high_resolution_clock::now();
-    auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
+
     std::cout << "\n";
-    double rtratio = outlenseconds / (duration.count() / 1000000.0);
-    std::cout << fmt::format("render took {:.2f} seconds, {:.2f}x realtime\n",
-                             duration.count() / 1000000.0, rtratio);
+    auto stats = calculate_render_statistics(rendertimes);
+    double rtratio = outlenseconds / stats.totaltime; // (duration.count() / 1000000.0);
+    std::cout << fmt::format("render took {:.2f} seconds, {:.2f}x realtime\n", stats.totaltime,
+                             rtratio);
+    std::cout << fmt::format("minimum {:.4f} secs, maximum {:.4f} secs\n", stats.minblocktime,
+                             stats.maxblocktime);
     std::cout << fmt::format(
         "{} non-silent voice blocks processed, changed ambisonics coordinates {} times\n",
         syn->nonsilentvoiceblocks, syn->changedspatialcoordinates);
@@ -1122,7 +1167,7 @@ template <bool UseMinBlep> inline void test_vcv_wavetable()
         float tpos = outpos / sr;
         osc.waveposlag.setTarget(wave_env.getValueAtPosition(tpos));
         float pitch = pitch_env.getValueAtPosition(tpos);
-        osc.setFrequency(ImageSynth::default_middlec_hz * std::pow(2.0, 1.0 / 12 * pitch));
+        osc.setFrequency(default_middlec_hz * std::pow(2.0, 1.0 / 12 * pitch));
         osc.fm_amount = fmamtenv.getValueAtPosition(tpos);
         for (int i = 0; i < blocksize; ++i)
         {
