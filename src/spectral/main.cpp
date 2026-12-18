@@ -589,7 +589,9 @@ struct ImageSynth
     double center_frequency = default_middlec_hz;
     std::optional<double> harmseries_base_frequency;
     double min_pitch_semitones = -36.0;
-    double max_pitch_semitones = 60.0f;
+    double transformed_min_pitch = -36.0;
+    double max_pitch_semitones = 60.0;
+    double transformed_max_pitch = 60.0;
     double phase_randomization = 1.0;
     bool exp_fm = false;
     double fm_depth_scaling = 1.0;
@@ -663,7 +665,8 @@ struct ImageSynth
         std::iota(oscillator_indices.begin(), oscillator_indices.end(), 0);
         out_dur = outduration;
         samplerate = sample_rate;
-        std::uniform_real_distribution<float> phasedist{0.0f, 1.0f};
+        transformed_min_pitch = std::numeric_limits<double>::max();
+        transformed_max_pitch = std::numeric_limits<double>::min();
         for (int i = 0; i < num_active_oscillators; ++i)
         {
             double hz = 440.0;
@@ -678,6 +681,8 @@ struct ImageSynth
                                                           max_pitch_semitones);
                 double qpitch = quantize_pitch_binary(tuning, pitch + 60.0, 1.0, 0) - 60.0;
                 pitch = (1.0 - tuning_amount) * pitch + tuning_amount * qpitch;
+                transformed_min_pitch = std::min(pitch, transformed_min_pitch);
+                transformed_max_pitch = std::max(pitch, transformed_max_pitch);
                 hz = center_frequency * std::pow(2.0, 1.0 / 12 * pitch);
                 gaindb = std::clamp(y_to_volume_map.getValueAtPosition(oscnorm), -96.0, 0.0);
             }
@@ -983,8 +988,11 @@ inline void render_image_synth(choc::value::ValueView state)
     syn->prepare(sr, amborder, outlenseconds, tuning, tuning_amount, risetime, falltime);
     double centsperpixel =
         (syn->max_pitch_semitones - syn->min_pitch_semitones) / syn->volume_image.height * 100.0;
-    std::cout << std::format("pitch range in semitones is {} .. {} , {:.1f} cents/vpixel\n",
-                             syn->min_pitch_semitones, syn->max_pitch_semitones, centsperpixel);
+    float minhz = default_middlec_hz * std::pow(2.0, 1.0 / 12 * syn->transformed_min_pitch);
+    float maxhz = default_middlec_hz * std::pow(2.0, 1.0 / 12 * syn->transformed_max_pitch);
+    std::cout << std::format(
+        "pitch range is {} ({:.2f} Hz) .. {} ({:.2f} Hz) , {:.1f} cents/vpixel\n",
+        syn->transformed_min_pitch, minhz, syn->transformed_max_pitch, maxhz, centsperpixel);
     std::cout << fmt::format("{:.3f} seconds/hpixel, {:.1f} hpixels/second\n",
                              outlenseconds / syn->volume_image.width,
                              syn->volume_image.width / outlenseconds);
