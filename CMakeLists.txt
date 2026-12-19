@@ -36,24 +36,6 @@ include_directories(
 
 add_subdirectory(libs/fmt)
 
-include(FetchContent)
-
-set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(ZLIB_BUILD_SHARED OFF CACHE BOOL "" FORCE)
-set(ZLIB_BUILD_STATIC ON CACHE BOOL "" FORCE)
-add_subdirectory(libs/zlib)
-
-# Tell libpng where to find zlib
-# set(ZLIB_ROOT "C:/develop/nephos/build/libs/zlib" CACHE PATH "" FORCE)
-set(ZLIB_INCLUDE_DIR "libs/zlib")
-# Build libpng
-set(PNG_SHARED OFF CACHE BOOL "" FORCE)
-set(PNG_STATIC ON CACHE BOOL "" FORCE)
-set(PNG_TESTS OFF CACHE BOOL "" FORCE)
-set(PNG_TOOLS OFF CACHE BOOL "" FORCE)
-
-add_subdirectory(libs/libpng)
-
 add_library(SQLITE libs/sqlite/sqlite3.c)
 
 add_library(AWLIMITED
@@ -102,31 +84,6 @@ add_executable(NephosCLI
     src/grainfx.cpp
     src/octoshifter/modcurves.cpp
 )
-
-add_executable(ImageSynth)
-
-target_sources(ImageSynth
-    PRIVATE
-        src/spectral/main.cpp
-        src/spectral/vcv_wavetable/pffft.c
-        )
-    
-target_compile_definitions(ImageSynth
-PRIVATE
-    _USE_MATH_DEFINES=1
-    )    
-    
-target_compile_options(ImageSynth PRIVATE -mavx2 -mfma -Rpass=loop-vectorize -Rpass-missed=loop-vectorize)
-
-target_link_libraries(ImageSynth
-    PRIVATE
-        fmt
-        libs/zlib/zs
-        libs/libpng/libpng18_static
-    PUBLIC
-        # juce::juce_recommended_config_flags
-        # juce::juce_recommended_warning_flags)
-)    
 
 juce_add_plugin(NephosPlugin
     VERSION 0.1                               # Set this if the plugin version is different to the project version
