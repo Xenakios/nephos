@@ -105,18 +105,62 @@ struct CloudPlayerEvent
     bool operator<(CloudPlayerEvent &other) { return timepos < other.timepos; }
 };
 
-inline int render_nephos(std::string statefilepath, double outlenseconds)
+inline xenakios::Envelope envelope_from_value(choc::value::ValueView state)
+{
+    xenakios::Envelope result;
+    for (int i = 0; i < state.size(); ++i)
+    {
+        double x = state[i]["x"].getWithDefault(0.0);
+        double y = state[i]["y"].getWithDefault(0.0);
+        int s = state[i]["s"].getWithDefault(0);
+        double p0 = state[i]["p0"].getWithDefault(0.0);
+        p0 = std::clamp(p0, -1.0, 1.0);
+        result.addPoint({x, y, s, p0});
+    }
+    return result;
+}
+
+struct EnvelopeHolder
+{
+    uint32_t parid = CLAP_INVALID_ID;
+    xenakios::Envelope envelope;
+};
+
+inline int render_nephos(std::string statefilepath)
 {
     auto g = std::make_unique<ToneGranulator>();
     double sr = 44100.0;
     g->prepare(sr, 0.002, 0.002);
+    std::vector<EnvelopeHolder> envelopes;
+    envelopes.reserve(16);
     choc::value::Value state;
+    double outlenseconds = 0.0;
     try
     {
         auto jsontxt = choc::file::loadFileAsString(statefilepath);
         state = choc::json::parse(jsontxt);
         std::cout << "parsed state OK\n";
         g->set_state(state);
+        if (state.hasObjectMember("outputduration"))
+        {
+            outlenseconds = state["outputduration"].getWithDefault(1.0);
+        }
+        if (state.hasObjectMember("envelopes"))
+        {
+            auto envs = state["envelopes"];
+            for (int i = 0; i < envs.size(); ++i)
+            {
+                EnvelopeHolder eh;
+                eh.parid = envs[i]["parid"].getWithDefault(CLAP_INVALID_ID);
+                eh.envelope = envelope_from_value(envs[i]["points"]);
+                if (eh.parid != CLAP_INVALID_ID && eh.envelope.getNumPoints() > 0)
+                {
+                    envelopes.push_back(eh);
+                }
+                else
+                    throw std::runtime_error("could not init envelope");
+            }
+        }
     }
     catch (std::exception &ex)
     {
@@ -140,19 +184,16 @@ inline int render_nephos(std::string statefilepath, double outlenseconds)
     choc::buffer::ChannelArrayBuffer<float> diskbuffer{numambchans, granul_block_size};
     int outlen = sr * outlenseconds;
     int outcount = 0;
-    xenakios::Envelope pitchenv;
-    pitchenv.addPoint({0.0, 0.0});
-    pitchenv.addPoint({5.0, 12.0});
-    pitchenv.sortPoints();
-    //*g->idtoparvalptr[ToneGranulator::PAR_DENSITY] = 5.0;
-    //*g->idtoparvalptr[ToneGranulator::PAR_DURATION] = 0.6;
-    //*g->idtoparvalptr[ToneGranulator::PAR_OSCTYPE] = 2;
+
     auto start = std::chrono::high_resolution_clock::now();
     while (outcount < outlen)
     {
         double tpos = outcount / sr;
-        // auto pitch = pitchenv.getValueAtPosition(tpos);
-        //*g->idtoparvalptr[ToneGranulator::PAR_PITCH] = pitch;
+        for (int i = 0; i < envelopes.size(); ++i)
+        {
+            auto parval = envelopes[i].envelope.getValueAtPosition(tpos);
+            g->set_parameter_value(envelopes[i].parid, parval);
+        }
         g->process_block(std::span<float>{outbuffer, granul_block_size * 64});
         int nchs = g->num_out_chans;
         for (int i = 0; i < nchs; ++i)
@@ -764,12 +805,16 @@ template <typename HashMapType> inline void test_hash_map_speed()
 int main(int argc, char **argv)
 {
     // test_hash_map_speed<std::unordered_map<uint32_t, float *>>();
-    test_gaussian_impulse();
+    // test_gaussian_impulse();
     // test_sixsines_table();
     // test_tiltfilter();
-    return 0;
+    // return 0;
     // // test_degrade();
-    render_nephos(R"(C:\develop\nephos\Assets\cli_test_state01.json)", 10.0);
+    if (argc >= 2)
+    {
+        render_nephos(argv[1]);
+    }
+
     // test_colored_noise();
     // test_quantize_tuning();
     return 0;
