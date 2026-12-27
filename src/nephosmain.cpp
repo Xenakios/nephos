@@ -812,7 +812,16 @@ int main(int argc, char **argv)
     // // test_degrade();
     if (argc >= 2)
     {
-        render_nephos(argv[1]);
+        if (std::string(argv[1]) == "list")
+        {
+            auto g = std::make_unique<ToneGranulator>();
+            for (auto &e : g->parmetadatas)
+            {
+                std::cout << e.id << "\t" << e.groupName << "/" << e.name << "\n";
+            }
+        }
+        else
+            render_nephos(argv[1]);
     }
 
     // test_colored_noise();
