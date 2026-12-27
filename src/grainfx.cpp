@@ -6,7 +6,6 @@
 #include "plugins/HipCrush.h"
 #include "plugins/kWoodRoom.h"
 #include "plugins/RingModulator.h"
-#include "plugins/PrimeFIR.h"
 #include "plugins/Hypersoft.h"
 #include "plugins/DeRez3.h"
 #include "plugins/CrunchCoat.h"
@@ -31,7 +30,6 @@ std::vector<GrainInsertFX::ModeInfo> GrainInsertFX::getAvailableModes()
     result.emplace_back("AW HipCrush", "AirWindows", GFXAIRWINDOWS, 1);
     result.emplace_back("AW KWoodRoom", "AirWindows", GFXAIRWINDOWS, 2);
     result.emplace_back("AW RingModulator", "AirWindows", GFXAIRWINDOWS, 3);
-    // result.emplace_back("AW PrimeFIR", "AirWindows", 2, 4);
     result.emplace_back("AW Hypersoft", "AirWindows", GFXAIRWINDOWS, 5);
     result.emplace_back("AW DeRez3", "AirWindows", GFXAIRWINDOWS, 6);
     result.emplace_back("AW CrunchCoat", "AirWindows", GFXAIRWINDOWS, 7);
@@ -177,11 +175,6 @@ void GrainInsertFX::setMode(ModeInfo m)
         {
             awplugin = make_aw_safe<airwinconsolidated::RingModulator::RingModulator>(0);
             numParams = airwinconsolidated::RingModulator::kNumParameters;
-        }
-        else if (m.awtype == 4)
-        {
-            awplugin = make_aw_safe<airwinconsolidated::PrimeFIR::PrimeFIR>(0);
-            numParams = airwinconsolidated::PrimeFIR::kNumParameters;
         }
         else if (m.awtype == 5)
         {
