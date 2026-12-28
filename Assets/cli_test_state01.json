@@ -1,4 +1,5 @@
 {
+  "output_file_name": "nephos_out_01.wav",
   "outputduration": 10.0,
   "envelopes": [
     {

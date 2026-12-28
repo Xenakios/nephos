@@ -130,6 +130,7 @@ inline int render_nephos(std::string statefilepath)
     g->prepare(sr, 0.002, 0.002);
     std::vector<EnvelopeHolder> envelopes;
     envelopes.reserve(16);
+    std::string outfilename;
     choc::value::Value state;
     double outlenseconds = 0.0;
     try
@@ -138,6 +139,12 @@ inline int render_nephos(std::string statefilepath)
         state = choc::json::parse(jsontxt);
         std::cout << "parsed state OK\n";
         g->set_state(state);
+        if (state.hasObjectMember("output_file_name"))
+        {
+            outfilename = state["output_file_name"].getWithDefault("");
+            if (outfilename.empty())
+                throw std::runtime_error("output file name is empty");
+        }
         if (state.hasObjectMember("outputduration"))
         {
             outlenseconds = state["outputduration"].getWithDefault(1.0);
@@ -173,8 +180,7 @@ inline int render_nephos(std::string statefilepath)
     props.sampleRate = sr;
     props.numChannels = numambchans;
     choc::audio::WAVAudioFileFormat<true> wavformat;
-    auto writer = wavformat.createWriter(
-        R"(E:\MusicAudio\sourcesamples\test_signals\nanobind\nephos_cli_01.wav)", props);
+    auto writer = wavformat.createWriter(outfilename, props);
     if (!writer)
         return 1;
     alignas(32) float outbuffer[64 * granul_block_size];
@@ -208,7 +214,7 @@ inline int render_nephos(std::string statefilepath)
         outcount += granul_block_size;
     }
     auto stats = calculate_render_statistics(rendertimes);
-    double rtratio = outlenseconds / stats.totaltime; 
+    double rtratio = outlenseconds / stats.totaltime;
     std::cout << fmt::format("render took {:.2f} seconds, {:.2f}x realtime\n", stats.totaltime,
                              rtratio);
     std::cout << fmt::format(
