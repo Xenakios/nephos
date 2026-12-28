@@ -248,9 +248,11 @@ int main(int argc, char **argv)
         if (std::string(argv[1]) == "paramlist")
         {
             auto g = std::make_unique<ToneGranulator>();
+            int i = 0;
             for (auto &e : g->parmetadatas)
             {
-                std::cout << e.id << "\t" << e.groupName << "/" << e.name << "\n";
+                std::cout << fmt::format("{:4} {:8} {}/{}\n", i, e.id, e.groupName, e.name);
+                ++i;
             }
         }
         else

@@ -1526,14 +1526,13 @@ class ToneGranulator
     choc::threading::SpinLock lagged_params_spinlock;
 
   private:
-    // std::unordered_map<uint32_t, float *> idtoparvalptr;
     sst::cpputils::SmallHashMap<uint32_t, float *, 256> idtoparvalptr;
 
   public:
     float get_parameter_value(uint32_t id) { return *idtoparvalptr[id]; }
     static constexpr bool lag_parameters = false;
     void set_parameter_value(uint32_t id, float value);
-    std::unordered_map<uint32_t, pmd *> idtoparmetadata;
+    sst::cpputils::SmallHashMap<uint32_t, pmd *, 256> idtoparmetadata;
     std::unordered_map<uint32_t, float> modRanges;
     std::unordered_map<uint32_t, std::string> modUnits;
     std::unordered_map<int, int> shapeParToActualShape;
