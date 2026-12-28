@@ -133,6 +133,7 @@ inline int render_nephos(std::string statefilepath)
     std::string outfilename;
     choc::value::Value state;
     double outlenseconds = 0.0;
+    unsigned int amborder = 3;
     try
     {
         auto jsontxt = choc::file::loadFileAsString(statefilepath);
@@ -145,6 +146,7 @@ inline int render_nephos(std::string statefilepath)
             if (outfilename.empty())
                 throw std::runtime_error("output file name is empty");
         }
+        amborder = std::clamp(state["ambisonics_order"].getWithDefault(3), 1, 7);
         if (state.hasObjectMember("outputduration"))
         {
             outlenseconds = state["outputduration"].getWithDefault(1.0);
@@ -172,9 +174,8 @@ inline int render_nephos(std::string statefilepath)
         std::cout << ex.what() << "\n";
         return 1;
     }
-
-    const unsigned int amborder = 3;
     unsigned int numambchans = ambisonicOrderNumChannels(amborder);
+    std::cout << fmt::format("using Ambisonics order {} ({} channels)\n", amborder, numambchans);
     g->set_ambisonics_order(amborder);
     choc::audio::AudioFileProperties props;
     props.bitDepth = choc::audio::BitDepth::float32;
@@ -213,7 +214,7 @@ inline int render_nephos(std::string statefilepath)
         }
         g->process_block(std::span<float>{outbuffer, granul_block_size * 64});
         int nchs = g->num_out_chans;
-        for (int i = 0; i < nchs; ++i)
+        for (int i = 0; i < numambchans; ++i)
         {
             for (int j = 0; j < granul_block_size; ++j)
             {
