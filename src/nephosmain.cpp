@@ -148,6 +148,7 @@ inline int render_nephos(std::string statefilepath)
         if (state.hasObjectMember("outputduration"))
         {
             outlenseconds = state["outputduration"].getWithDefault(1.0);
+            outlenseconds = std::clamp(outlenseconds, 1.0, 600.0);
         }
         if (state.hasObjectMember("envelopes"))
         {
@@ -191,6 +192,18 @@ inline int render_nephos(std::string statefilepath)
     rendertimes.reserve(outlen / granul_block_size + 1);
     while (outcount < outlen)
     {
+        if (outcount / granul_block_size % 1024 == 0)
+        {
+            constexpr int barWidth = 50;
+            double frac = static_cast<double>(outcount) / outlen;
+            frac = std::clamp(frac, 0.0, 1.0);
+            if (frac > 0.88)
+                frac = 1.0;
+            int filled = static_cast<int>(frac * barWidth);
+
+            std::cout << '[' << std::string(filled, '#') << std::string(barWidth - filled, ' ')
+                      << "] " << static_cast<int>(frac * 100.0) << '%' << '\r' << std::flush;
+        }
         auto start = std::chrono::high_resolution_clock::now();
         double tpos = outcount / sr;
         for (int i = 0; i < envelopes.size(); ++i)
@@ -213,6 +226,7 @@ inline int render_nephos(std::string statefilepath)
         writer->appendFrames(diskbuffer.getView());
         outcount += granul_block_size;
     }
+    std::cout << "\n";
     auto stats = calculate_render_statistics(rendertimes);
     double rtratio = outlenseconds / stats.totaltime;
     std::cout << fmt::format("render took {:.2f} seconds, {:.2f}x realtime\n", stats.totaltime,
