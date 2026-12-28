@@ -126,6 +126,84 @@ struct EnvelopeHolder
     xenakios::Envelope envelope;
 };
 
+struct RenderStatistics
+{
+    double totaltime = 0.0;
+    double blocktimeavg = 0.0;
+    double blocktimemedian = 0.0;
+    double blocktimedev = 0.0;
+    double minblocktime = 0.0;
+    double maxblocktime = 0.0;
+};
+
+inline std::string to_string(const RenderStatistics &s)
+{
+    return fmt::format("avg {:.2f} seconds, {:.2f} minimum, {:.2f} maximum", s.blocktimeavg,
+                       s.minblocktime, s.maxblocktime);
+}
+
+// Linearly-interpolated percentile (p in [0,1]) on a sorted vector.
+// For p50 this matches the "average of two middle" definition of the median.
+inline double percentile_sorted(const std::vector<long long> &v, double p)
+{
+    if (v.empty())
+        return 0.0;
+    if (v.size() == 1)
+        return static_cast<double>(v[0]);
+    double pos = p * static_cast<double>(v.size() - 1);
+    size_t lo = static_cast<size_t>(std::floor(pos));
+    size_t hi = static_cast<size_t>(std::ceil(pos));
+    double frac = pos - static_cast<double>(lo);
+    return static_cast<double>(v[lo]) * (1.0 - frac) + static_cast<double>(v[hi]) * frac;
+}
+
+inline RenderStatistics calculate_render_statistics(std::vector<long long> rendertimes)
+{
+    RenderStatistics result;
+    if (rendertimes.empty())
+        throw std::runtime_error("render times vector empty");
+
+    std::sort(rendertimes.begin(), rendertimes.end());
+
+    const size_t n = rendertimes.size();
+    long long mint = rendertimes.front();
+    long long maxt = rendertimes.back();
+    double sum = 0.0;
+    for (long long e : rendertimes)
+        sum += static_cast<double>(e);
+    const double mean = sum / static_cast<double>(n);
+
+    // Proper median (average of two middle values for even n)
+    double median;
+    if (n % 2 == 1)
+    {
+        median = static_cast<double>(rendertimes[n / 2]);
+    }
+    else
+    {
+        median = 0.5 * (static_cast<double>(rendertimes[n / 2 - 1]) +
+                        static_cast<double>(rendertimes[n / 2]));
+    }
+
+    // Sample standard deviation (Bessel's correction: / (n-1))
+    double sq_sum = 0.0;
+    for (long long e : rendertimes)
+    {
+        double d = static_cast<double>(e) - mean;
+        sq_sum += d * d;
+    }
+    double stddev = (n > 1) ? std::sqrt(sq_sum / static_cast<double>(n - 1)) : 0.0;
+
+    result.totaltime = sum / 1e6;
+    result.blocktimeavg = mean / 1e6;
+    result.blocktimemedian = median / 1e6;
+    result.minblocktime = static_cast<double>(mint) / 1e6;
+    result.maxblocktime = static_cast<double>(maxt) / 1e6;
+    result.blocktimedev = stddev / 1e6;
+
+    return result;
+}
+
 inline int render_nephos(std::string statefilepath)
 {
     auto g = std::make_unique<ToneGranulator>();
@@ -184,10 +262,11 @@ inline int render_nephos(std::string statefilepath)
     choc::buffer::ChannelArrayBuffer<float> diskbuffer{numambchans, granul_block_size};
     int outlen = sr * outlenseconds;
     int outcount = 0;
-
-    auto start = std::chrono::high_resolution_clock::now();
+    std::vector<long long> rendertimes;
+    rendertimes.reserve(outlen / granul_block_size + 1);
     while (outcount < outlen)
     {
+        auto start = std::chrono::high_resolution_clock::now();
         double tpos = outcount / sr;
         for (int i = 0; i < envelopes.size(); ++i)
         {
@@ -203,12 +282,21 @@ inline int render_nephos(std::string statefilepath)
                 diskbuffer.getSample(i, j) = outbuffer[j * nchs + i];
             }
         }
+        auto end = std::chrono::high_resolution_clock::now();
+        auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
+        rendertimes.push_back(duration.count());
         writer->appendFrames(diskbuffer.getView());
         outcount += granul_block_size;
     }
-    auto end = std::chrono::high_resolution_clock::now();
-    auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
-    std::cout << "Time: " << duration.count() << " ms\n";
+    auto stats = calculate_render_statistics(rendertimes);
+    double rtratio = outlenseconds / stats.totaltime; 
+    std::cout << fmt::format("render took {:.2f} seconds, {:.2f}x realtime\n", stats.totaltime,
+                             rtratio);
+    std::cout << fmt::format(
+        "min {:.2f}ms, max {:.2f}ms, avg {:.2f}ms, median {:.2f}ms, sdev {:.2f}ms\n",
+        stats.minblocktime * 1000, stats.maxblocktime * 1000, stats.blocktimeavg * 1000,
+        stats.blocktimemedian * 1000, stats.blocktimedev * 1000);
+
     std::cout << g->missedgrains << " grains missed\n";
     return 0;
 }
@@ -812,7 +900,7 @@ int main(int argc, char **argv)
     // // test_degrade();
     if (argc >= 2)
     {
-        if (std::string(argv[1]) == "list")
+        if (std::string(argv[1]) == "paramlist")
         {
             auto g = std::make_unique<ToneGranulator>();
             for (auto &e : g->parmetadatas)
