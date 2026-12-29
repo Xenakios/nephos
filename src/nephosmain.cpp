@@ -305,7 +305,8 @@ inline int render_nephos(std::string statefilepath)
         else
             fmt::println(fmt::fg(fmt::color::red), "{}", line);
     }
-    std::cout << g->missedgrains << " grains missed\n";
+    if (g->missedgrains)
+        std::cout << g->missedgrains << " grains missed because of not enough voices\n";
     return 0;
 }
 
