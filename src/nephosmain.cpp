@@ -14,6 +14,7 @@
 #include "../Common/xap_breakpoint_envelope.h"
 #include "sst/basic-blocks/dsp/EllipticBlepOscillators.h"
 #include "sst/basic-blocks/dsp/SpecialFunctions.h"
+#include "sst/basic-blocks/tables/GenericLinearLUT.h"
 #include "sst/filters++/enums.h"
 #include "sst/filters++/model_config.h"
 #include "sst/filters/FastTiltNoiseFilter.h"
@@ -283,17 +284,40 @@ inline int render_nephos(std::string statefilepath)
         std::string line = fmt::format("{:7.3f} -{:7.3f} ms  |{:50} {:5.3f}%", lo * 1e3, hi * 1e3,
                                        std::string(bar, '#'), pct);
 
-        // if (over)
-        //     fmt::println(fmt::fg(line,fmt::color::red);
-        // else
-        std::cout << line << "\n";
+        if (!over)
+            fmt::println("{}", line);
+        else
+            fmt::println(fmt::fg(fmt::color::red), "{}", line);
     }
     std::cout << g->missedgrains << " grains missed\n";
     return 0;
 }
 
+struct MyFn
+{
+    static double f(double x) { return std::tan(x); }
+    static constexpr double lo{0}, hi{M_PI * 2}; // the range the table covers
+    static constexpr sst::basic_blocks::tables::LUTEnds ends{
+        sst::basic_blocks::tables::LUTEnds::HOLD_ENDS}; // what is read outside it
+};
+
+inline void test_generic_lut()
+{
+    sst::basic_blocks::tables::GenericLinearLUT<2048, MyFn> myLUT;
+    xenakios::Xoroshiro128Plus rng;
+    for (int i = 0; i < 32; ++i)
+    {
+        float x = rng.nextFloatInRange(0.0f, 2 * M_PI);
+        float appry = myLUT.at(x);
+        float exacty = std::tan(x);
+        fmt::println("{:8.4f} {:8.4f} {:8.4f} {:8.4f}", x, appry, exacty, appry - exacty);
+    }
+}
+
 int main(int argc, char **argv)
 {
+    // test_generic_lut();
+    // return 0;
     if (argc >= 2)
     {
         if (std::string(argv[1]) == "paramlist")
