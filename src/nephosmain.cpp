@@ -51,6 +51,7 @@ struct RenderStatistics
     double totaltime = 0.0;
     double blocktimeavg = 0.0;
     double blocktimemedian = 0.0;
+    double blocktimep95 = 0.0;
     double blocktimedev = 0.0;
     double minblocktime = 0.0;
     double maxblocktime = 0.0;
@@ -105,6 +106,11 @@ inline RenderStatistics calculate_render_statistics(std::vector<long long> rende
                         static_cast<double>(rendertimes[n / 2]));
     }
 
+    // p95 (nearest-rank: ceil(0.95 * n) - 1, integer math to avoid fp edge cases)
+    // Note: ceil(0.95*n) <= n for n >= 1, so no clamping needed.
+    const size_t p95_idx = (n * 95 + 99) / 100 - 1;
+    const double p95 = static_cast<double>(rendertimes[p95_idx]);
+    result.blocktimep95 = p95 / 1e6;
     // Sample standard deviation (Bessel's correction: / (n-1))
     double sq_sum = 0.0;
     for (long long e : rendertimes)
@@ -234,10 +240,54 @@ inline int render_nephos(std::string statefilepath)
     std::cout << fmt::format("render took {:.2f} seconds, {:.2f}x realtime\n", stats.totaltime,
                              rtratio);
     std::cout << fmt::format(
-        "min {:.2f}ms, max {:.2f}ms, avg {:.2f}ms, median {:.2f}ms, sdev {:.2f}ms\n",
+        "min {:.2f}ms, max {:.2f}ms, avg {:.2f}ms, median {:.2f}ms, sdev {:.2f}ms, p95 {:.2f}ms\n",
         stats.minblocktime * 1000, stats.maxblocktime * 1000, stats.blocktimeavg * 1000,
-        stats.blocktimemedian * 1000, stats.blocktimedev * 1000);
+        stats.blocktimemedian * 1000, stats.blocktimedev * 1000, stats.blocktimep95 * 1000);
+    constexpr size_t numbins = 15;
+    std::array<size_t, numbins> bins{};
 
+    const double minsec = (double)stats.minblocktime;
+    const double maxsec = (double)stats.maxblocktime;
+    const double span = maxsec - minsec;
+
+    for (const auto &e : rendertimes)
+    {
+        double sec = static_cast<double>(e) / 1e6;
+        size_t bin = 0;
+        if (span > 0.0)
+        {
+            double t = std::clamp((sec - minsec) / span, 0.0, 1.0);
+            bin = static_cast<size_t>(t * (numbins - 1) + 0.5);
+            if (bin >= numbins)
+                bin = numbins - 1;
+        }
+        ++bins[bin];
+    }
+
+    size_t total = 0;
+    for (size_t c : bins)
+        total += c;
+    const double scaler = total > 0 ? 100.0 / static_cast<double>(total) : 0.0;
+
+    const double deadline = static_cast<double>(granul_block_size) / sr;
+
+    for (size_t i = 0; i < numbins; ++i)
+    {
+        const double lo = minsec + span * i / (numbins - 1);
+        const double hi = minsec + span * (i + 1) / (numbins - 1);
+        const double pct = bins[i] * scaler;
+
+        const int bar = static_cast<int>(std::lround(pct * 0.5)); // 0..100
+        const bool over = hi > deadline;                          // upper edge
+
+        std::string line = fmt::format("{:7.3f} -{:7.3f} ms  |{:50} {:5.3f}%", lo * 1e3, hi * 1e3,
+                                       std::string(bar, '#'), pct);
+
+        // if (over)
+        //     fmt::println(fmt::fg(line,fmt::color::red);
+        // else
+        std::cout << line << "\n";
+    }
     std::cout << g->missedgrains << " grains missed\n";
     return 0;
 }
@@ -259,10 +309,11 @@ int main(int argc, char **argv)
             int i = 0;
             for (auto &e : g->parmetadatas)
             {
-                fmt::println(
-                    fmt::fg(fmt::terminal_color::yellow), "{:4} {:8} {:{}} {:6} {:6} {:6} {}", i,
-                    e.id, fmt::format("{}/{}", e.groupName, e.name), maxnamelen + 1, e.defaultVal,
-                    e.minVal, e.maxVal, e.flags & CLAP_PARAM_IS_MODULATABLE ? "MODULATABLE" : "");
+                fmt::println("{:4} {:8} {:{}} {:6} {:6} {:6} {}", i,
+                             fmt::styled(e.id, fmt::fg(fmt::terminal_color::yellow)),
+                             fmt::format("{}/{}", e.groupName, e.name), maxnamelen + 1,
+                             e.defaultVal, e.minVal, e.maxVal,
+                             e.flags & CLAP_PARAM_IS_MODULATABLE ? "MODULATABLE" : "");
                 ++i;
             }
         }
