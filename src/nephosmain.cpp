@@ -146,7 +146,6 @@ inline int render_nephos(std::string statefilepath)
     {
         auto jsontxt = choc::file::loadFileAsString(statefilepath);
         state = choc::json::parse(jsontxt);
-        std::cout << "parsed state OK\n";
         g->set_state(state);
         if (state.hasObjectMember("output_file_name"))
         {
@@ -162,18 +161,35 @@ inline int render_nephos(std::string statefilepath)
         }
         if (state.hasObjectMember("envelopes"))
         {
+            sst::cpputils::SmallHashMap<std::string, uint32_t, 256> nametoparidmap;
+            for (auto &e : g->parmetadatas)
+            {
+                std::string fullname = e.groupName + "/" + e.name;
+                fullname = choc::text::toLowerCase(fullname);
+                nametoparidmap[fullname] = e.id;
+            }
             auto envs = state["envelopes"];
             for (int i = 0; i < envs.size(); ++i)
             {
                 EnvelopeHolder eh;
                 eh.parid = envs[i]["parid"].getWithDefault(CLAP_INVALID_ID);
+                if (eh.parid == CLAP_INVALID_ID)
+                {
+                    std::string name = envs[i]["parname"].getWithDefault("");
+                    name = choc::text::toLowerCase(name);
+                    auto it = nametoparidmap.find(name);
+                    if (it != nametoparidmap.end())
+                    {
+                        eh.parid = it->second;
+                    }
+                }
                 eh.envelope = envelope_from_value(envs[i]["points"]);
                 if (eh.parid != CLAP_INVALID_ID && eh.envelope.getNumPoints() > 0)
                 {
                     envelopes.push_back(eh);
                 }
                 else
-                    throw std::runtime_error("could not init envelope");
+                    fmt::println("could not init envelope");
             }
         }
     }
