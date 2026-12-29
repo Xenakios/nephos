@@ -23,6 +23,7 @@
 #include "text/choc_JSON.h"
 #include "sst/basic-blocks/tables/SixSinesWaveProvider.h"
 #include "../Common/automation_sequence.h"
+#include "fmt/color.h"
 
 inline xenakios::Envelope envelope_from_value(choc::value::ValueView state)
 {
@@ -248,10 +249,20 @@ int main(int argc, char **argv)
         if (std::string(argv[1]) == "paramlist")
         {
             auto g = std::make_unique<ToneGranulator>();
+            size_t maxnamelen = 0;
+            for (auto &e : g->parmetadatas)
+            {
+                // formatting is : groupname/name
+                auto sz = e.groupName.size() + 1 + e.name.size();
+                maxnamelen = std::max(sz, maxnamelen);
+            }
             int i = 0;
             for (auto &e : g->parmetadatas)
             {
-                std::cout << fmt::format("{:4} {:8} {}/{}\n", i, e.id, e.groupName, e.name);
+                fmt::println(
+                    fmt::fg(fmt::terminal_color::yellow), "{:4} {:8} {:{}} {:6} {:6} {:6} {}", i,
+                    e.id, fmt::format("{}/{}", e.groupName, e.name), maxnamelen + 1, e.defaultVal,
+                    e.minVal, e.maxVal, e.flags & CLAP_PARAM_IS_MODULATABLE ? "MODULATABLE" : "");
                 ++i;
             }
         }
